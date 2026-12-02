@@ -49,7 +49,7 @@
 - 同一设备、同一 `record_no`、同一指标经 `ble` / `cloud` / `mini_ble` 到达只入库一条，`eventId` 相同。
 - 两个不同 `deviceRef` 的相同 `record_no` 各自保留。
 - 只有 `record_date` 时保持 `precision: day`；`T12:00:00` 编码只取日期。
-- 云端评分没有 `record_no`：原生 ID 依次取合法 `report_key`（只能是 `day:` + ISO 日期，如 `day:2026-11-11`；`card` 等固定值忽略）与自拼的 `day:{record_date}` 日键（两者同形），同一天经 `day` / `card` 到达只入库一条，不同日各一条。上游 bmc-e6-ha 的 `report_key` 尚未合并，适配器已向前兼容；`report_id` 暂不使用。
+- 云端评分固定按报告日去重：原生 ID 只取合法 `report_key`（只能是 `day:` + ISO 日期；`card` 等固定值忽略）或自拼 `day:{record_date}`；`record_no` 只进证据、不进 `source.nativeId`。同一天经 `day` / `card` 到达只入库一条，不同日各一条；历史形态（仅 `record_date`）与现网形态（同时有 `record_no` + `report_key`）同日 `eventId` 相同。`report_id` 暂不使用。
 - 云端评分是 `derived.vendor` + `estimated`，AHI / 时长 / 漏气率仍是 `observation`，评分不覆盖观察。
 - 缺 `record_no`（仅非评分）、缺 `record_date`、无治疗时长的空占位记录被跳过，原因码分别是 `native_id_missing`、`time_unavailable`、`record_empty`。真实的 0 AHI 夜晚仍入库。
 - `runTime` 为 0 与 `treatTime` / `treat_time_h` 为 0 同样按空记录处理。
@@ -57,10 +57,10 @@
 ### 真机项
 
 - [ ] 确认 bmc-e6-ha 实际属性名是 `record_no`、`record_date`、`source`，并确认 `source` 的取值集合。
-  - 备注（只写形状，仅部分确认：治疗实体只观察到 `source=ble`，`cloud` / `mini_ble` 未观察到）：治疗实体的 `record_no` / `record_date` / `source` 已一致（`source` 为 `ble`）；评分实体无 `record_no`，`source` 为 `day` / `card`。
+  - 备注（第二次真机复核，只写形状）：治疗实体 `record_no` / `record_date` / `source` 仍一致（`source` 为 `ble`，`cloud` / `mini_ble` 仍未观察到）；评分实体已同时出现 `record_no` 与 `report_key=day:YYYY-MM-DD`，`source` 为 `day`（`card` 与 `source=card` 仍未观察到）。评分身份在 OHR 侧已固定走日键，`record_no` 仅作证据。
 - [ ] 确认空记录的真实形态（是否为 0 值、`record_date` 是否带 `T12:00:00`），必要时调整 `record_empty` 判定。（未观察到）
 - [ ] 确认同一晚数据经 BLE 与云端先后到达时，`eventId` 稳定、库内只有一条。（未观察到）
-- [ ] 确认多台设备同号 `recordNo` 需要分别配置 `deviceRef`，并明确不填时的后果。（未观察到）
+- [ ] 确认多台设备同号 `recordNo` 需要分别配置 `deviceRef`，并明确不填时的后果。（未观察到；家里目前只有一台设备，多设备无法在真机验证，合成测试已覆盖须按台配置 `deviceRef`）
 - [ ] 确认 730 条热数据上限只影响 bmc-e6-ha 采集侧，不影响本仓已入库事件。（未观察到）
 - [ ] 真机结论只在本机记录，脱敏后再补成合成回归向量。
 

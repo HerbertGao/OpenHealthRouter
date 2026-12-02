@@ -17,7 +17,7 @@
       "kind": "ha_entity",
       "integration": "synthetic_bmc_e6_ha",
       "entityId": "sensor.synthetic_bmc_e6_score",
-      "nativeId": "synthetic-record-0001"
+      "nativeId": "day:2026-11-11"
     },
     "provenance": {
       "type": "derived.vendor",
@@ -30,18 +30,18 @@
       ]
     },
     "context": {
-      "channel": "cloud"
+      "channel": "day"
     },
     "evidence": {
       "rawAttributes": {
         "record_no": "synthetic-record-0001",
         "record_date": "2026-11-11",
-        "source": "ble"
+        "source": "day"
       }
     }
   },
   "expect": "accept",
-  "expected_id": "evt_edae065ca3f4a288d1eb689761ce487c29690b356c23eb8108b5f304c2623f2a",
+  "expected_id": "evt_a3deed2fa4116f4390a1843404f2271ddd74c52c5d6cc48f3fdba5bf8cd0a137",
   "expected_issues": [
     "estimated"
   ]

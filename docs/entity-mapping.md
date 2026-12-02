@@ -108,10 +108,11 @@ HA 重启后不默认回放 Recorder。需要历史导入时，应作为独立�
 bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上的属性。选择器是映射的 `adapter` 字段（默认 `entity-mapper`，选 `bmc-e6-ha` 才走本适配器），代码在 `custom_components/openhealthrouter/bmc_e6_ha.py`。
 
 - 实体选择完全由映射的 `source_entity` 决定，适配器不写死任何来源实体 ID；选中的实体由用户在表单里挑，名字随设备名与翻译变化都不影响。
-- `record_no` → `source.nativeId`；`source.integration` 固定为 `bmc-e6-ha`，与通道无关。
+- 治疗类指标：`record_no` → `source.nativeId`；`source.integration` 固定为 `bmc-e6-ha`，与通道无关。
+- 云端评分（`sleep.therapy_score`）固定按报告日去重：原生 ID 只取合法 `report_key`（`day:` + ISO 日期）或自拼 `day:{record_date}`；实体上的 `record_no` 可写入证据，**不得**进入 `source.nativeId`。同一报告日无论实体是历史形态（仅 `record_date`）还是现网形态（同时有 `record_no` 与 `report_key`），`eventId` 必须相同。
 - 通道 `ble` / `cloud` / `mini_ble`（治疗实体）与 `day` / `card`（云端评分实体）只写入 `context.channel` 与 `evidence.rawAttributes.source`，**不进身份字段**。评分的来源值是 `day` 或回退值 `card`，不是 `cloud`。
 - `record_date` → 观察日，事件恒为 `precision: day`。真机上两类实体的 `record_date` 都是纯 `YYYY-MM-DD`（集成层已剥掉 `T12:00:00`），适配器仍兼容带时间的写法，只取日期部分。
-- 评分的原生 ID 取值顺序：① 属性 `record_no`；② 属性 `report_key`（只接受 `day:` + 合法 ISO 日期，如 `day:2026-11-11`；空白、非字符串、`card` 这类固定值、`day:` 后日期非法都忽略并退回 ③）；③ 自拼 `day:{record_date 的日期部分}`。③ 与 ② 完全同形，所以上游以后补上 `report_key` 时，同一天评分的 `eventId` 不变（基本格式 `day:20261111` 也归一到同一形式）。`report_key` 与 `record_date` 不一致时身份以 `report_key` 为准，不静默纠正；两者都没有时按缺报告日跳过。上游可能新增的 `report_id` 暂不读取、不进身份（跨升级不稳定）。
+- 评分原生 ID 取值顺序：① 属性 `report_key`（只接受 `day:` + 合法 ISO 日期；空白、非字符串、`card` 这类固定值、`day:` 后日期非法均忽略）；② 自拼 `day:{record_date 的日期部分}`。`report_key` 与 `record_date` 不一致时身份以 `report_key` 为准，不静默纠正；无合法日键且缺 `record_date` 时按缺报告日跳过。上游可能新增的 `report_id` 暂不读取、不进身份（跨升级不稳定）。
 - `newest_record_no` / `newest_record_date` 只表示设备最新记录，不替代当前记录的身份与日期。
 - HA 中“最新一晚”的实体只是投影，不能代替完整历史事件。
 
@@ -134,7 +135,7 @@ bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上�
 
 ### 去重与设备隔离
 
-同一设备、同一 `record_no`、同一指标经 BLE、云端和 mini-agent 重复到达时，`eventId` 相同，store 记为重复而不是新建；通道、数值和到达时间都不参与身份。不同设备必须配置不同的 `deviceRef`：设备引用参与身份，相同 `recordNo` 在不同设备下是两条事件。两台设备都不填 `deviceRef` 时同号记录会被当成同一条，因此多设备场景必须逐台填写。
+同一设备、同一治疗 `record_no`、同一指标经 BLE、云端和 mini-agent 重复到达时，`eventId` 相同，store 记为重复而不是新建；通道、数值和到达时间都不参与身份。评分按同一报告日的日键折叠，`day` / `card` 等同日只入库一条。不同设备必须配置不同的 `deviceRef`：设备引用参与身份，相同 `recordNo` 在不同设备下是两条事件。两台设备都不填 `deviceRef` 时同号记录会被当成同一条，因此多设备场景必须逐台填写。家里目前仅有一台设备时，多设备同号隔离无法在真机上验证，但合成测试已覆盖，部署侧仍须按台配置 `deviceRef`。
 
 ### 跳过规则
 
@@ -154,7 +155,7 @@ bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上�
 - 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
 - bmc-e6-ha 的约 730 条热数据上限是采集侧缓冲，不是本仓存储上限：本仓只按事件追加，不做环形覆盖。
 
-具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位。真机形状校对已完成首轮：治疗实体的 `record_no` / `record_date` / `source` 契约与适配器一致，云端评分实体没有 `record_no`，本次已按报告日键修复入不了库的问题；空夜记录、BLE 与云端切换、多设备同号仍未观察到，相关判定继续按合成约定，收在 `openspec/changes/bmc-e6-ha-adapter/` 的后续任务里。上游 bmc-e6-ha 的 `report_key` 尚未合并，适配器已按上面的顺序向前兼容。
+具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位。真机形状校对已完成两轮（脱敏摘要见 `docs/device-acceptance.md` §6）：治疗实体仍为 `ble` + `record_no`；评分实体已同时出现 `record_no` 与 `report_key=day:…`（`source=day`），适配器将评分身份固定为日键、`record_no` 只作证据，以避免部署前后同日分裂。空夜记录、治疗通道 BLE↔云端切换、多设备同号仍未在现网观察到，相关判定继续按合成约定，收在 `openspec/changes/bmc-e6-ha-adapter/` 的后续任务里。
 
 ## 7. Apple Health 日汇总（HA Companion 健康传感器）
 

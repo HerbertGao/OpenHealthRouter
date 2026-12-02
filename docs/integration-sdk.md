@@ -69,7 +69,7 @@ data:
 }
 ```
 
-原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象；`native_id_missing` 与 `record_empty` 是 bmc-e6-ha 适配器专用的跳过原因（缺原生记录号、空占位记录）。缺原生 ID 一律跳过，只有 bmc-e6-ha 的评分指标按报告日键（`report_key` 或 `day:{record_date}`）例外。
+原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象；`native_id_missing` 与 `record_empty` 是 bmc-e6-ha 适配器专用的跳过原因（缺原生记录号、空占位记录）。缺原生 ID 一律跳过，只有 bmc-e6-ha 的评分指标按报告日键（`report_key` 或 `day:{record_date}`）作为原生 ID（`record_no` 仅证据）。
 
 从 Python 集成调用时：
 
@@ -153,7 +153,7 @@ response_variable: result
 
 ## 7. 第二个设备适配器样板
 
-`examples/synthetic_bmc_e6_ha_converter.py` 演示 `BmcE6HaConverter`：同一设备、同一 `record_no` 的同一指标经 `ble` / `cloud` / `mini_ble` 到达时得到同一个 `eventId`，通道只进 `context.channel`。适配器约定、跳过规则与设备隔离见 `docs/entity-mapping.md` §6；真机验收仍未完成，向量全部为合成数据。
+`examples/synthetic_bmc_e6_ha_converter.py` 演示 `BmcE6HaConverter`：治疗指标同一 `record_no` 跨通道折叠；评分按日键去重，并展示仅有 `record_date` 与带 `record_no` 时同日 `eventId` 相同。适配器约定见 `docs/entity-mapping.md` §6；真机验收仍未完成，向量全部为合成数据。
 
 `examples/synthetic_apple_health_converter.py` 演示一个只读导出文件的转换器：合成记录只有日期，因此事件使用 `precision: day`，`source.kind` 为 `apple_health_export`。它不是生产集成，也不读取真实 Apple Health 导出。
 

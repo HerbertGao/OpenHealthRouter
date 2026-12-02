@@ -223,6 +223,53 @@ async def test_empty_placeholder_record_is_not_stored(
     assert entry.runtime_data.state.last_skip_reason == REASON_RECORD_EMPTY
 
 
+async def test_therapy_ble_then_cloud_with_day_score_keeps_one_each(
+    hass: HomeAssistant,
+    setup_entry: Any,
+    set_state: Any,
+    read_events: Any,
+) -> None:
+    """更接近现网：治疗 ble→cloud 同 record_no，评分 source=day，各一条。"""
+    entry = await setup_entry(
+        [
+            _mapping(AHI_ENTITY, "sleep.apnea_hypopnea_index", "events/h"),
+            _mapping(
+                SCORE_ENTITY,
+                "sleep.therapy_score",
+                "score",
+                provenance_type="derived.vendor",
+                quality_issues=["estimated"],
+            ),
+        ]
+    )
+
+    _set(set_state, AHI_ENTITY, "6.4", "events/h", "ble")
+    await hass.async_block_till_done()
+    _set(set_state, AHI_ENTITY, "6.5", "events/h", "cloud")
+    await hass.async_block_till_done()
+    _set(
+        set_state,
+        SCORE_ENTITY,
+        "92",
+        "score",
+        "day",
+        record_no="synthetic-record-0001",
+        report_key="day:2026-11-11",
+    )
+    await hass.async_block_till_done()
+
+    events = read_events(entry)
+    by_metric = {event.metric: event for event in events}
+    assert len(events) == 2
+    assert entry.runtime_data.state.duplicates_total == 1
+    therapy = by_metric["sleep.apnea_hypopnea_index"]
+    score = by_metric["sleep.therapy_score"]
+    assert therapy.source.native_id == RECORD_NO
+    assert score.source.native_id == "day:2026-11-11"
+    assert therapy.context["channel"] == "ble"
+    assert score.context["channel"] == "day"
+
+
 async def test_missing_record_no_is_skipped_not_hashed(
     hass: HomeAssistant,
     setup_entry: Any,
