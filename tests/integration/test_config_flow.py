@@ -70,6 +70,45 @@ async def test_add_valid_mapping_is_saved_and_reloaded(
     assert entry.options["mappings"][0]["source_entity"] == WEIGHT_ENTITY
 
 
+async def test_bmc_adapter_mapping_fills_attribute_contract(
+    hass: HomeAssistant,
+    setup_entry: Any,
+    set_state: Any,
+) -> None:
+    """选中 bmc-e6-ha 后，属性契约自动写入，日汇总映射无需手填观察日属性。"""
+    entity = "sensor.synthetic_bmc_e6_ahi"
+    set_state(
+        entity_id=entity,
+        value="6.4",
+        unit_of_measurement="events/h",
+        record_no="synthetic-record-0001",
+        record_date="2026-11-11",
+        source="ble",
+    )
+    entry = await setup_entry([])
+
+    form = await _start_add(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={
+            "source_entity": entity,
+            "subject_ref": "subject_local_1",
+            "metric": "sleep.apnea_hypopnea_index",
+            "unit": "events/h",
+            "adapter": "bmc-e6-ha",
+            "device_ref": "device_local_1",
+            "enabled": True,
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
+    saved = entry.options["mappings"][0]
+    assert saved["adapter"] == "bmc-e6-ha"
+    assert saved["native_id_attribute"] == "record_no"
+    assert saved["observed_at_attribute"] == "record_date"
+
+
 async def test_invalid_mappings_return_error_keys(
     hass: HomeAssistant,
     setup_entry: Any,

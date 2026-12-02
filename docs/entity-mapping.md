@@ -103,38 +103,57 @@ HA 重启后不默认回放 Recorder。需要历史导入时，应作为独立�
 
 共享体脂秤无法可靠识别站立者时，宁可让事件等待用户确认，也不能把数据静默归到最近使用者。
 
-## 6. bmc-e6-ha 后续适配
+## 6. bmc-e6-ha 适配器
 
-bmc-e6-ha 不需要重写采集逻辑，适配器读取其已经生成的实体或原始记录：
+bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上的属性。选择器是映射的 `adapter` 字段（默认 `entity-mapper`，选 `bmc-e6-ha` 才走本适配器），代码在 `custom_components/openhealthrouter/bmc_e6_ha.py`。
 
-- `recordNo` 写入 `source.nativeId`，并结合设备和指标生成 `eventId`；
-- BLE、云端和 mini-agent 重复到达时按同一原生记录去重，同时保留可用来源信息；
-- `recordDate` 只有日期时保持日期精度；
-- AHI、治疗时长等与云端评分分开建模；
-- 云端评分使用 `derived.vendor`，不能覆盖原始设备观察；
+- 实体选择完全由映射的 `source_entity` 决定，适配器不写死任何 `sensor.bmc_*`；选中的实体由用户在表单里挑，名字随设备名与翻译变化都不影响。
+- `record_no` → `source.nativeId`；`source.integration` 固定为 `bmc-e6-ha`，与通道无关。
+- 通道 `ble` / `cloud` / `mini_ble` 只写入 `context.channel` 与 `evidence.rawAttributes.source`，**不进身份字段**。
+- `record_date` → 观察日，事件恒为 `precision: day`；属性即使编码成当天 `T12:00:00`，也只取日期。
+- `newest_record_no` / `newest_record_date` 只表示设备最新记录，不替代当前记录的身份与日期。
 - HA 中“最新一晚”的实体只是投影，不能代替完整历史事件。
 
-注册表已登记瑞迈特类睡眠治疗需要的四个日汇总指标（见 `docs/health-event.md` 的指标表）：`sleep.apnea_hypopnea_index`、`sleep.therapy_duration`、`sleep.therapy_leak_rate`、`sleep.therapy_score`。映射以实体属性 `record_date` 作为观察日期，事件使用 `precision: day`：
+注册表已登记瑞迈特类睡眠治疗需要的四个日汇总指标（见 `docs/health-event.md` 的指标表）：`sleep.apnea_hypopnea_index`、`sleep.therapy_duration`、`sleep.therapy_leak_rate`、`sleep.therapy_score`。映射示例（合成实体名）：
 
 ```json
 {
-  "mappingId": "sensor.synthetic_sleep_therapy_ahi::sleep.apnea_hypopnea_index",
-  "sourceEntity": "sensor.synthetic_sleep_therapy_ahi",
+  "mappingId": "sensor.synthetic_bmc_e6_ahi::sleep.apnea_hypopnea_index",
+  "sourceEntity": "sensor.synthetic_bmc_e6_ahi",
   "subjectRef": "subject_local_1",
   "metric": "sleep.apnea_hypopnea_index",
   "unit": "events/h",
-  "nativeIdFrom": "attributes.record_no",
-  "observedAtFrom": "attributes.record_date",
+  "adapter": "bmc-e6-ha",
+  "deviceRef": "device_local_1",
   "provenanceType": "observation"
 }
 ```
 
-- 日汇总指标的映射必须在表单里填写观察时间属性（这里是 `record_date`）；保存校验会以 `observed_date_required` 拒绝只靠 `fallbackTime` 回退到 HA 状态时间的映射。若同时配置了 `fallbackTime`，运行时也忽略它：属性为空就跳过该事件（`time_unavailable`），不会用 `last_changed` 补位。
-- 报告日不是 HA `last_changed`：同一晚数据在第二天被云端刷新时，`last_changed` 会变，报告日不会。
-- 云端评分映射额外声明 `provenanceType: derived.vendor` 与 `qualityIssues: [estimated]`；原始 AHI、治疗时长、漏气率保持 `observation`。
-- 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
+选中 `bmc-e6-ha` 后，表单会自动写入 `nativeIdFrom: attributes.record_no` 与 `observedAtFrom: attributes.record_date`；这两个属性名属于来源契约，不需要用户手填，运行时也不会改用映射里的其它时间来源。
 
-具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位，真机字段校验收在后续变更里。
+### 去重与设备隔离
+
+同一设备、同一 `record_no`、同一指标经 BLE、云端和 mini-agent 重复到达时，`eventId` 相同，store 记为重复而不是新建；通道、数值和到达时间都不参与身份。不同设备必须配置不同的 `deviceRef`：设备引用参与身份，相同 `recordNo` 在不同设备下是两条事件。两台设备都不填 `deviceRef` 时同号记录会被当成同一条，因此多设备场景必须逐台填写。
+
+### 跳过规则
+
+| 情况 | 原因码 | 说明 |
+| --- | --- | --- |
+| 缺 `record_no` | `native_id_missing` | 绝不退回内容散列，否则同一记录的不同通道会被算成两个事件 |
+| 缺 `record_date` | `time_unavailable` | 即使映射配了时间回退也不回退 `last_changed`，不补虚构时刻 |
+| `record_date` 不可解析 | `time_not_parseable` | 只记录原因码，不带原始值 |
+| 治疗时长为 0，或属性中的 `treatTime` / `treat_time_h` 为 0 | `record_empty` | 日期边界/次日占位记录，没有有效治疗数据 |
+
+空占位记录按“无治疗时长”判断，而不是“指标恰好为 0”。bmc-e6-ha 在采集侧已用 `treatTime > 0` 跳过次日空记录，以免和真实的 0 AHI 夜晚无法区分；本适配器沿用同一信号。AHI、漏气率、评分等为 0 仍可能是有效读数，会入库。若实体属性带有 `treatTime` 或 `treat_time_h` 且为 0，则任何指标都跳过。
+
+### 观察与派生分离
+
+云端评分映射额外声明 `provenanceType: derived.vendor` 与 `qualityIssues: [estimated]`；原始 AHI、治疗时长、漏气率保持 `observation`。评分是独立指标与独立 `eventId`，写入评分不会改写或删除同一记录下的观察事件。
+
+- 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
+- bmc-e6-ha 的约 730 条热数据上限是采集侧缓冲，不是本仓存储上限：本仓只按事件追加，不做环形覆盖。
+
+具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位，真机字段校对（属性名、`record_date` 编码、空记录形态）收在后续变更里，当前验收全部基于合成数据。
 
 ## 7. Apple Health 日汇总（HA Companion 健康传感器）
 

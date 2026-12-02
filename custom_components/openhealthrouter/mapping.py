@@ -21,6 +21,12 @@ from .models import SCHEMA_VERSION, HealthEvent
 MAPPING_VERSION = "1"
 SELF_OBJECT_PREFIX = "openhealthrouter"
 
+# 映射使用的适配器：entity-mapper 是通用路径（默认），bmc-e6-ha 是专用层
+ADAPTER_ENTITY_MAPPER = "entity-mapper"
+ADAPTER_BMC_E6_HA = "bmc-e6-ha"
+AdapterName = Literal["entity-mapper", "bmc-e6-ha"]
+ADAPTERS: tuple[AdapterName, ...] = (ADAPTER_ENTITY_MAPPER, ADAPTER_BMC_E6_HA)
+
 # 原因码闭集（与契约质量代码 ISSUE_CODES 互不相交）
 REASON_STATE_UNAVAILABLE = "state_unavailable"
 REASON_STATE_UNKNOWN = "state_unknown"
@@ -78,6 +84,7 @@ class EntityMapping(BaseModel):
     subject_ref: str
     metric: str
     unit: str
+    adapter: AdapterName = ADAPTER_ENTITY_MAPPER
     unit_attribute: str | None = None
     value_attribute: str | None = None
     device_ref: str | None = None

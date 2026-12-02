@@ -24,9 +24,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .async_store import AsyncEventStore
+from .bmc_e6_ha import BmcE6HaConverter
 from .const import DOMAIN
-from .converters import ConversionSkip, HaEntityConverter
+from .converters import ConversionSkip, HaEntityConverter, IngestConverter
 from .mapping import (
+    ADAPTER_BMC_E6_HA,
     REASON_STORE_ERROR,
     EntityMapping,
     StateView,
@@ -93,6 +95,13 @@ def _state_view(hass: HomeAssistant, state: State) -> StateView:
     )
 
 
+def state_converter(mapping: EntityMapping, view: StateView) -> IngestConverter:
+    """按映射选择适配器；未声明适配器的旧映射仍走通用 entity-mapper。"""
+    if mapping.adapter == ADAPTER_BMC_E6_HA:
+        return BmcE6HaConverter(mapping, view)
+    return HaEntityConverter(mapping, view)
+
+
 async def async_ingest_state(
     hass: HomeAssistant,
     entry_id: str,
@@ -103,7 +112,7 @@ async def async_ingest_state(
     """处理一次状态变化：映射 → 写库 → 更新接入状态。"""
     if runtime.closed:
         return
-    result = HaEntityConverter(mapping, _state_view(hass, state)).convert()
+    result = state_converter(mapping, _state_view(hass, state)).convert()
     if isinstance(result, ConversionSkip):
         runtime.state = replace(runtime.state, last_skip_reason=result.reason)
         _LOGGER.debug(

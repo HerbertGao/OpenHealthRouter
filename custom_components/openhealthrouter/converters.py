@@ -27,9 +27,20 @@ KIND_WEBHOOK_BATCH = "webhook_batch"
 KIND_MANUAL_SERVICE = "manual_service"
 KIND_FHIR_BUNDLE = "fhir_bundle"  # 预留：接口注释之外不实现 FHIR 解析
 
+CONVERTER_BMC_E6_HA = "bmc-e6-ha-adapter@1"
+"""bmc-e6-ha 适配器写入的 `provenance.converter`，与通用 entity-mapper 区分。"""
+
 REASON_RECORD_NOT_OBJECT = "record_not_object"
+# 适配器专用跳过原因：缺原生记录 ID、空占位记录
+REASON_NATIVE_ID_MISSING = "native_id_missing"
+REASON_RECORD_EMPTY = "record_empty"
 CONVERSION_REASONS: frozenset[str] = frozenset(
-    {REASON_RECORD_NOT_OBJECT, REASON_EVENT_INVALID}
+    {
+        REASON_RECORD_NOT_OBJECT,
+        REASON_EVENT_INVALID,
+        REASON_NATIVE_ID_MISSING,
+        REASON_RECORD_EMPTY,
+    }
 )
 
 

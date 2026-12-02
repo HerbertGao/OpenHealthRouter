@@ -1,0 +1,44 @@
+{
+  "name": "bmc-record-no-device-b",
+  "input": {
+    "schemaVersion": "1.0",
+    "subjectRef": "subject_local_1",
+    "metric": "sleep.apnea_hypopnea_index",
+    "value": 6.4,
+    "unit": "events/h",
+    "observedAt": {
+      "start": "2026-11-11",
+      "precision": "day",
+      "timezone": "Asia/Shanghai"
+    },
+    "recordedAt": "2026-11-12T09:00:01+08:00",
+    "deviceRef": "device_local_2",
+    "source": {
+      "kind": "ha_entity",
+      "integration": "synthetic_bmc_e6_ha",
+      "entityId": "sensor.synthetic_bmc_e6_ahi",
+      "nativeId": "synthetic-record-0001"
+    },
+    "provenance": {
+      "type": "observation",
+      "capturedBy": "device",
+      "converter": "bmc-e6-ha-adapter@1"
+    },
+    "quality": {
+      "issues": []
+    },
+    "context": {
+      "channel": "ble"
+    },
+    "evidence": {
+      "rawAttributes": {
+        "record_no": "synthetic-record-0001",
+        "record_date": "2026-11-11",
+        "source": "ble"
+      }
+    }
+  },
+  "expect": "accept",
+  "expected_id": "evt_af2a0d657be28e8c7321505527b3590e4af1b1427b5d092a9584ae79c1ec9c86",
+  "expected_issues": []
+}

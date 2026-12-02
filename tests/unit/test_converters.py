@@ -117,6 +117,11 @@ def test_converter_for_kinds() -> None:
 
 
 def test_conversion_reasons_are_closed() -> None:
-    assert {"record_not_object", "event_invalid"} == CONVERSION_REASONS
+    assert {
+        "record_not_object",
+        "event_invalid",
+        "native_id_missing",
+        "record_empty",
+    } == CONVERSION_REASONS
     with pytest.raises(ValueError):
         ConversionSkip("value_was_72.4")
