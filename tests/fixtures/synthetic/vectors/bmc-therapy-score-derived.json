@@ -1,0 +1,48 @@
+{
+  "name": "bmc-therapy-score-derived",
+  "input": {
+    "schemaVersion": "1.0",
+    "subjectRef": "subject_local_1",
+    "metric": "sleep.therapy_score",
+    "value": 92,
+    "unit": "score",
+    "observedAt": {
+      "start": "2026-11-11",
+      "precision": "day",
+      "timezone": "Asia/Shanghai"
+    },
+    "recordedAt": "2026-11-12T09:00:01+08:00",
+    "deviceRef": "device_local_1",
+    "source": {
+      "kind": "ha_entity",
+      "integration": "synthetic_bmc_e6_ha",
+      "entityId": "sensor.synthetic_bmc_e6_score",
+      "nativeId": "synthetic-record-0001"
+    },
+    "provenance": {
+      "type": "derived.vendor",
+      "capturedBy": "device",
+      "converter": "bmc-e6-ha-adapter@1"
+    },
+    "quality": {
+      "issues": [
+        "estimated"
+      ]
+    },
+    "context": {
+      "channel": "cloud"
+    },
+    "evidence": {
+      "rawAttributes": {
+        "record_no": "synthetic-record-0001",
+        "record_date": "2026-11-11",
+        "source": "ble"
+      }
+    }
+  },
+  "expect": "accept",
+  "expected_id": "evt_edae065ca3f4a288d1eb689761ce487c29690b356c23eb8108b5f304c2623f2a",
+  "expected_issues": [
+    "estimated"
+  ]
+}

@@ -40,7 +40,28 @@
 - [ ] Webhook 失败后本地事件仍保留，可以显式重试。
 - [ ] 日志、投递审计和服务响应中没有健康值、URL 或密钥。
 
-## 6. 确认结论
+## 6. bmc-e6-ha 睡眠治疗（合成约定，真机待确认）
+
+本节对应 `openspec/changes/bmc-e6-ha-adapter/`。适配器与端到端测试只用合成实体（`sensor.synthetic_bmc_e6_*`）与合成数值；下列真机项**尚未**在真实设备上确认，因此一律不勾选。
+
+### 已由合成测试覆盖的约定
+
+- 同一设备、同一 `record_no`、同一指标经 `ble` / `cloud` / `mini_ble` 到达只入库一条，`eventId` 相同。
+- 两个不同 `deviceRef` 的相同 `record_no` 各自保留。
+- 只有 `record_date` 时保持 `precision: day`；`T12:00:00` 编码只取日期。
+- 云端评分是 `derived.vendor` + `estimated`，AHI / 时长 / 漏气率仍是 `observation`，评分不覆盖观察。
+- 缺 `record_no`、缺 `record_date`、日汇总值为 0 的空占位记录被跳过，原因码分别是 `native_id_missing`、`time_unavailable`、`record_empty`。
+
+### 真机项（未开始）
+
+- [ ] 确认 bmc-e6-ha 实际属性名是 `record_no`、`record_date`、`source`，并确认 `source` 的取值集合。
+- [ ] 确认空记录的真实形态（是否为 0 值、`record_date` 是否带 `T12:00:00`），必要时调整 `record_empty` 判定。
+- [ ] 确认同一晚数据经 BLE 与云端先后到达时，`eventId` 稳定、库内只有一条。
+- [ ] 确认多台设备同号 `recordNo` 需要分别配置 `deviceRef`，并明确不填时的后果。
+- [ ] 确认 730 条热数据上限只影响 bmc-e6-ha 采集侧，不影响本仓已入库事件。
+- [ ] 真机结论只在本机记录，脱敏后再补成合成回归向量。
+
+## 7. 确认结论
 
 在本机填写，不提交仓库：
 
@@ -51,5 +72,6 @@
 | 测量者归属 | 待确认 | |
 | 时间与日期精度 | 待确认 | |
 | 导出默认面与失败语义 | 待确认 | |
+| bmc-e6-ha 字段与去重（合成已过，真机待确认） | 待确认 | |
 
 全部通过后，由维护者更新 OpenSpec tasks 7.1，并把确认过的形状补成合成回归向量。当前仓库中的向量仍是未确认的合成样例。

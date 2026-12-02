@@ -23,10 +23,13 @@ class IngestConverter(Protocol):
 ```
 
 - `HaEntityConverter` 是第一个实现，包装既有 `map_state_to_event`。
+- `BmcE6HaConverter`（`bmc_e6_ha.py`）是第二个实现：把 bmc-e6-ha 的 `record_no` / `record_date` / `source` 属性套到同一映射函数上，再补通道上下文与适配器标识。它不是通用 SDK，也不为其它设备预留抽象。
 - `NormalizedEventConverter` 接收 camelCase 的 `HealthEvent` JSON。
 - `converter_for(kind, record)` 按种类名构造转换器。`webhook_batch` 与已规范化事件同形；`fhir_bundle` 只保留种类名，**没有** FHIR 解析实现，也不引入 FHIR 运行时依赖。
 
 新增来源时，优先复用 `NormalizedEventConverter` 的输入形状；确实需要不同记录格式时，再实现自己的 `IngestConverter` 并在 `converter_for` 中注册。转换失败必须返回 `ConversionSkip(原因码)`，不得把健康值放进异常消息或日志。
+
+HA 实体类的专用适配器不走 `converter_for`：映射的 `adapter` 字段（`entity-mapper` 或 `bmc-e6-ha`，默认前者）决定 `ingestion.state_converter` 选哪个实现。第二个适配器的经验说明：真需要差异时，一条可选字段 + 一个具体类就够，不要提前抽公共基类。
 
 ## 3. 调用批量写入服务
 
@@ -66,7 +69,7 @@ data:
 }
 ```
 
-原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象。
+原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象；`native_id_missing` 与 `record_empty` 是 bmc-e6-ha 适配器专用的跳过原因（缺原生记录号、空占位记录）。
 
 从 Python 集成调用时：
 
@@ -148,7 +151,9 @@ response_variable: result
 - 不要在核心引入云 OCR、医院门户抓取或 FHIR SDK。相关能力需要独立提案。
 - 示例、测试和向量只能使用 `tests/fixtures/synthetic/` 约定的虚构数据。
 
-## 7. 第二个非 HA 来源样板
+## 7. 第二个设备适配器样板
+
+`examples/synthetic_bmc_e6_ha_converter.py` 演示 `BmcE6HaConverter`：同一设备、同一 `record_no` 的同一指标经 `ble` / `cloud` / `mini_ble` 到达时得到同一个 `eventId`，通道只进 `context.channel`。适配器约定、跳过规则与设备隔离见 `docs/entity-mapping.md` §6；真机验收仍未完成，向量全部为合成数据。
 
 `examples/synthetic_apple_health_converter.py` 演示一个只读导出文件的转换器：合成记录只有日期，因此事件使用 `precision: day`，`source.kind` 为 `apple_health_export`。它不是生产集成，也不读取真实 Apple Health 导出。
 

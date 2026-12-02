@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -28,8 +28,15 @@ from homeassistant.helpers.selector import (
 from probatio.markers import Optional, Required
 from probatio.schema import Schema
 
+from .bmc_e6_ha import ATTRIBUTE_RECORD_DATE, ATTRIBUTE_RECORD_NO
 from .const import DOMAIN
-from .mapping import EntityMapping, validate_mapping
+from .mapping import (
+    ADAPTER_BMC_E6_HA,
+    ADAPTERS,
+    AdapterName,
+    EntityMapping,
+    validate_mapping,
+)
 from .metrics import ISSUE_CODES, list_metrics
 from .subjects import DEFAULT_SUBJECT, registered_subjects, validate_subject_ref
 
@@ -75,6 +82,9 @@ def _mapping_schema(
                 )
             ),
             Required("unit", default=default("unit", "")): str,
+            Optional("adapter", default=default("adapter", "entity-mapper")): (
+                SelectSelector(SelectSelectorConfig(options=list(ADAPTERS)))
+            ),
             Optional("unit_attribute", default=default("unit_attribute", "")): str,
             Optional("value_attribute", default=default("value_attribute", "")): str,
             Optional("device_ref", default=default("device_ref", "")): str,
@@ -117,17 +127,26 @@ def _to_mapping(user_input: dict[str, Any]) -> EntityMapping:
     entity = str(user_input["source_entity"])
     metric = str(user_input["metric"])
     fallback = bool(user_input.get("fallback_time"))
+    adapter = str(user_input.get("adapter", "entity-mapper"))
+    native_id_attribute = _blank_to_none(user_input.get("native_id_attribute"))
+    observed_at_attribute = _blank_to_none(user_input.get("observed_at_attribute"))
+    if adapter == ADAPTER_BMC_E6_HA:
+        # 属性契约属于 bmc-e6-ha：写入固定属性名，用户不需要（也不应该）手填
+        native_id_attribute = ATTRIBUTE_RECORD_NO
+        observed_at_attribute = ATTRIBUTE_RECORD_DATE
     return EntityMapping(
         mapping_id=f"{entity}::{metric}",
         source_entity=entity,
         subject_ref=str(user_input["subject_ref"]).strip(),
         metric=metric,
         unit=str(user_input["unit"]).strip(),
+        # 值由 SelectSelector 限定；非法值仍会被模型校验拒绝（表单返回 invalid）
+        adapter=cast(AdapterName, adapter),
         unit_attribute=_blank_to_none(user_input.get("unit_attribute")),
         value_attribute=_blank_to_none(user_input.get("value_attribute")),
         device_ref=_blank_to_none(user_input.get("device_ref")),
-        native_id_attribute=_blank_to_none(user_input.get("native_id_attribute")),
-        observed_at_attribute=_blank_to_none(user_input.get("observed_at_attribute")),
+        native_id_attribute=native_id_attribute,
+        observed_at_attribute=observed_at_attribute,
         fallback_time="state.last_changed" if fallback else None,
         provenance_type=str(user_input.get("provenance_type", "observation")),
         quality_issues=list(user_input.get("quality_issues") or []),
