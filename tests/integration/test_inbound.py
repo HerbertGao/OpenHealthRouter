@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.core import Context, HomeAssistant
@@ -69,6 +71,28 @@ async def test_batch_writes_dedupes_and_updates_projection(
     assert second["created"] == 0
     assert second["duplicates"] == 3
     assert entry.runtime_data.state.duplicates_total == 3
+
+
+async def test_mixed_batch_counts_duplicates_and_keeps_new_time(
+    hass: HomeAssistant, setup_entry: Any, make_event: Any
+) -> None:
+    entry = await setup_entry([])
+    context = await _admin_context(hass)
+    first = _payload(make_event, recordedAt="2026-11-12T08:00:01+08:00")
+    await _ingest(hass, [first], context)
+
+    # 重复事件的 recordedAt 更晚，新事件更早：最近摄入时间只能取新事件
+    duplicate = _payload(make_event, recordedAt="2026-11-12T09:00:00+08:00")
+    fresh = _payload(make_event, value=71.1, recordedAt="2026-11-12T07:00:00+08:00")
+    result = await _ingest(hass, [duplicate, fresh], context)
+
+    assert result["created"] == 1
+    assert result["duplicates"] == 1
+    state = entry.runtime_data.state
+    assert state.ingested_total == 2
+    assert state.duplicates_total == 1
+    expected = datetime(2026, 11, 12, 7, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert state.last_ingested_at == expected
 
 
 async def test_invalid_records_are_reported_by_index(

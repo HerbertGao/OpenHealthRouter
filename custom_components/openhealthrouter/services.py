@@ -388,19 +388,20 @@ async def async_handle_ingest_events(
             _LOGGER.error("入站写入失败 received=%s", len(events))
             raise HomeAssistantError("写入失败") from None
 
-    if insert is not None and insert.created:
-        latest = max(event.recorded_at for event in events)
-        runtime.state = replace(
+    if insert is not None and (insert.created or insert.duplicates):
+        state = replace(
             runtime.state,
             ingested_total=runtime.state.ingested_total + insert.created,
-            last_ingested_at=latest,
-            last_skip_reason=None,
-        )
-    elif insert is not None:
-        runtime.state = replace(
-            runtime.state,
             duplicates_total=runtime.state.duplicates_total + insert.duplicates,
         )
+        if insert.created:
+            # 最近摄入时间只取真正新入库的事件，重复事件的时间不算
+            state = replace(
+                state,
+                last_ingested_at=insert.latest_created_at,
+                last_skip_reason=None,
+            )
+        runtime.state = state
     if insert is not None:
         entries = hass.config_entries.async_entries(DOMAIN)
         if entries:

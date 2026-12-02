@@ -222,6 +222,11 @@ def _parse_observed_time(
     return parsed.astimezone(zone), "second"
 
 
+def _is_daily_metric(metric: str) -> bool:
+    spec = get_metric(metric)
+    return spec is not None and spec.aggregation == "daily"
+
+
 def _resolve_time(
     mapping: EntityMapping, view: StateView, zone: ZoneInfo
 ) -> _ResolvedTime | Skipped:
@@ -235,7 +240,8 @@ def _resolve_time(
                     REASON_TIME_NOT_PARSEABLE, mapping.mapping_id, view.entity_id
                 )
             return _ResolvedTime(parsed[0], parsed[1], from_state=False)
-        if mapping.fallback_time is None:
+        # 日汇总指标：属性为空即跳过，忽略 fallback_time（docs/entity-mapping.md）
+        if mapping.fallback_time is None or _is_daily_metric(mapping.metric):
             return skip
     elif mapping.fallback_time is None:
         return skip

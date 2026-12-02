@@ -41,6 +41,8 @@ class StoreUnavailable(StoreError):
 class InsertResult:
     created: int
     duplicates: int
+    # 仅统计真正新入库的事件，供接入状态取“最近摄入时间”
+    latest_created_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -279,12 +281,17 @@ class EventStore:
     ) -> InsertResult:
         created = 0
         duplicates = 0
+        latest: datetime | None = None
         for event in events:
             if self._insert_one(conn, event):
                 created += 1
+                if latest is None or event.recorded_at > latest:
+                    latest = event.recorded_at
             else:
                 duplicates += 1
-        return InsertResult(created=created, duplicates=duplicates)
+        return InsertResult(
+            created=created, duplicates=duplicates, latest_created_at=latest
+        )
 
     def _insert_one(self, conn: sqlite3.Connection, event: HealthEvent) -> bool:
         start_key, end_key = observation_keys(event)

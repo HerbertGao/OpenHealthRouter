@@ -129,7 +129,7 @@ bmc-e6-ha 不需要重写采集逻辑，适配器读取其已经生成的实体�
 }
 ```
 
-- 日汇总指标的映射必须在表单里填写观察时间属性（这里是 `record_date`）；保存校验会以 `observed_date_required` 拒绝只靠 `fallbackTime` 回退到 HA 状态时间的映射。
+- 日汇总指标的映射必须在表单里填写观察时间属性（这里是 `record_date`）；保存校验会以 `observed_date_required` 拒绝只靠 `fallbackTime` 回退到 HA 状态时间的映射。若同时配置了 `fallbackTime`，运行时也忽略它：属性为空就跳过该事件（`time_unavailable`），不会用 `last_changed` 补位。
 - 报告日不是 HA `last_changed`：同一晚数据在第二天被云端刷新时，`last_changed` 会变，报告日不会。
 - 云端评分映射额外声明 `provenanceType: derived.vendor` 与 `qualityIssues: [estimated]`；原始 AHI、治疗时长、漏气率保持 `observation`。
 - 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
@@ -183,7 +183,7 @@ HA Companion 会把 Apple Health 的日汇总值同步为 HA 实体（如 `senso
 - **原因码**：跳过原因码是与契约质量代码不相交的闭集（10 个），只出现在日志与接入状态中。
 - **转换器**：HA 实体映射是 `HaEntityConverter` 的第一个实现；`ingest_events` 服务使用 `NormalizedEventConverter`。转换失败返回原因码，不返回字段值。
 - **入站写入**：管理员服务 `openhealthrouter.ingest_events` 接收 1–200 条已规范化事件，复用同一存储、契约校验和 `eventId` 幂等规则；响应只含计数与被拒记录的序号/原因码。
-- **日汇总指标**：`aggregation == "daily"` 的指标保存时必须声明观察时间属性（`observed_date_required`），不允许只靠 `fallbackTime`；事件取属性的报告日与 `precision: day`，不用 `last_changed`。
+- **日汇总指标**：`aggregation == "daily"` 的指标保存时必须声明观察时间属性（`observed_date_required`），不允许只靠 `fallbackTime`；运行时该属性为空即跳过该事件（`time_unavailable`），即使同时配置了 `fallbackTime` 也忽略它，不回退 `last_changed`。事件取属性的报告日与 `precision: day`。
 - **指标登记表**：类别、聚合语义、合理取值范围、规范单位与换算只在 `metrics.py` 声明；映射保存校验与契约范围校验都查同一张表，加指标不改核心代码。
 - **只读查询**：管理员服务 `openhealthrouter.query_events` 按测量者、指标集合、时间范围与 `limit` 返回已存事件；只读，不改存储，单次上限 200 条。
 

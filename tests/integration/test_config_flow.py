@@ -208,9 +208,10 @@ async def test_subject_rejects_non_local_ids(
         result = await hass.config_entries.options.async_configure(
             form["flow_id"], user_input={"subject_ref": value}
         )
-        errors = result.get("errors") or {}
         assert result.get("type") is FlowResultType.FORM
-        assert expected in errors or expected in errors.values(), (value, errors)
+        # HA 只渲染字段名与 base 键：校验错误必须挂在 subject_ref 上
+        key = "subject_ref" if expected != "subject_exists" else "base"
+        assert result.get("errors") == {key: expected}
 
     form = await _start_step(hass, entry, "subjects")
     result = await hass.config_entries.options.async_configure(

@@ -388,7 +388,8 @@ class OhrOptionsFlow(OptionsFlow):
             if add:
                 error = validate_subject_ref(add)
                 if error:
-                    errors[error] = error
+                    # HA 只渲染字段名或 base 键，原因码本身不能当错误键
+                    errors["subject_ref"] = error
                 elif add in kept:
                     errors["base"] = "subject_exists"
                 else:

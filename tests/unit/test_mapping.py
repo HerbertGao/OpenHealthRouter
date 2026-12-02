@@ -349,6 +349,11 @@ def _daily_view(**overrides: Any) -> StateView:
     return StateView(**payload)
 
 
+def test_daily_metric_ignores_fallback_when_attribute_missing() -> None:
+    mapping = _daily_mapping(fallback_time="state.last_changed")
+    assert _reason(mapping, _daily_view(attributes={})) == REASON_TIME_UNAVAILABLE
+
+
 def test_sleep_report_date_becomes_day_precision() -> None:
     event = _event(_daily_mapping(), _daily_view())
     assert event.observed_at.start == date(2026, 11, 11)
