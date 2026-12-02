@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -327,30 +331,39 @@ def test_score_noon_encoded_record_date_yields_same_day_key() -> None:
     assert noon.event_id == plain.event_id
 
 
-def test_score_prefers_record_no_over_day_key() -> None:
+def test_score_record_no_is_evidence_not_native_id() -> None:
+    """现网评分同时有 record_no：身份仍走日键，record_no 只进证据。"""
     event = _event(
         _score_mapping(),
         _score_view(**{ATTRIBUTE_RECORD_NO: "synthetic-record-0001"}),
     )
 
-    assert event.source.native_id == "synthetic-record-0001"
+    assert event.source.native_id == DAY_KEY
     assert event.evidence.raw_attributes[ATTRIBUTE_RECORD_NO] == (
         "synthetic-record-0001"
     )
 
 
-def test_score_prefers_record_no_over_report_key() -> None:
-    event = _event(
+def test_score_production_and_historical_shapes_share_event_id() -> None:
+    """部署前仅 record_date 自拼日键，与现网 record_no + report_key 同日同 eventId。"""
+    historical = _event(_score_mapping(), _score_view())
+    production = _event(
         _score_mapping(),
         _score_view(
             **{
                 ATTRIBUTE_RECORD_NO: "synthetic-record-0001",
-                ATTRIBUTE_REPORT_KEY: "day:2026-11-10",
+                ATTRIBUTE_REPORT_KEY: DAY_KEY,
             }
         ),
     )
 
-    assert event.source.native_id == "synthetic-record-0001"
+    assert historical.source.native_id == DAY_KEY
+    assert production.source.native_id == DAY_KEY
+    assert historical.event_id == production.event_id
+    assert production.evidence.raw_attributes[ATTRIBUTE_RECORD_NO] == (
+        "synthetic-record-0001"
+    )
+    assert ATTRIBUTE_RECORD_NO not in historical.evidence.raw_attributes
 
 
 def test_score_uses_report_key_when_present() -> None:
@@ -464,3 +477,80 @@ def test_score_with_positive_run_time_is_kept() -> None:
     event = _event(_score_mapping(), _score_view(runTime=25320))
 
     assert event.metric == "sleep.therapy_score"
+
+
+def test_newest_record_fields_do_not_override_current_identity() -> None:
+    """newest_* 只表示设备最新记录，不替代当前 record_no / record_date。"""
+    event = _event(
+        _mapping(),
+        _view(
+            treatTime=28800,
+            newest_record_no="synthetic-record-0099",
+            newest_record_date="2026-11-12",
+        ),
+    )
+
+    assert event.source.native_id == "synthetic-record-0001"
+    assert event.observed_at.start == date(2026, 11, 11)
+
+
+def test_therapy_empty_placeholder_with_zero_run_time_is_skipped() -> None:
+    """当前状态 treatTime/runTime=0 的空占位仍跳过，不因其它属性有值而入库。"""
+    mapping = _mapping(
+        mapping_id=f"{ENTITY}::sleep.apnea_hypopnea_index",
+        metric="sleep.apnea_hypopnea_index",
+        unit="events/h",
+    )
+    assert (
+        _skip(
+            mapping,
+            _view(
+                "0",
+                **{
+                    ATTRIBUTE_RECORD_NO: "synthetic-record-0099",
+                    ATTRIBUTE_RECORD_DATE: "2026-11-12",
+                    "runTime": 0,
+                },
+            ),
+        )
+        == REASON_RECORD_EMPTY
+    )
+
+
+def test_therapy_ble_to_cloud_same_record_no_one_event() -> None:
+    """治疗 source ble→cloud、同 record_no；评分 source=day，各仍一条身份。"""
+    ble = _event(_mapping(), _view("6.4", **{ATTRIBUTE_SOURCE: "ble"}))
+    cloud = _event(_mapping(), _view("6.5", **{ATTRIBUTE_SOURCE: "cloud"}))
+    score = _event(
+        _score_mapping(),
+        _score_view(
+            **{
+                ATTRIBUTE_RECORD_NO: "synthetic-record-0001",
+                ATTRIBUTE_REPORT_KEY: DAY_KEY,
+            }
+        ),
+    )
+
+    assert ble.event_id == cloud.event_id
+    assert ble.source.native_id == cloud.source.native_id == "synthetic-record-0001"
+    assert score.source.native_id == DAY_KEY
+    assert score.event_id != ble.event_id
+
+
+def test_synthetic_bmc_e6_ha_converter_example_runs() -> None:
+    """示例脚本须能完整运行，且评分两种形态同日 eventId 相同。"""
+    repo = Path(__file__).resolve().parents[2]
+    script = repo / "examples" / "synthetic_bmc_e6_ha_converter.py"
+    completed = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    rows = json.loads(completed.stdout)
+    scores = [row for row in rows if row.get("metric") == "sleep.therapy_score"]
+    assert len(scores) == 2
+    assert scores[0]["eventId"] == scores[1]["eventId"]
+    assert scores[0]["nativeId"] == scores[1]["nativeId"] == DAY_KEY

@@ -7,10 +7,11 @@
   mini_ble / day / card）。治疗实体的 `treatTime` / `treat_time_h` / `runTime`
   只在判断空占位记录时读取。
 - 实体选择仍由映射的 `source_entity` 决定，这里不猜任何实体 ID。
-- `record_no` → `source.nativeId`；`record_date` → 观察日（`precision: day`）。
-- 云端评分实体没有 `record_no`：原生 ID 依次取合法 `report_key`（`day:` + ISO
-  日期）、自拼日键 `day:{record_date}`，同一报告日的重复上报（含 day / card
-  两个通道）因此仍只入库一条。
+- 治疗类指标：`record_no` → `source.nativeId`；`record_date` → 观察日（日精度）。
+- 云端评分（`sleep.therapy_score`）固定按报告日去重：原生 ID 只取合法
+  `report_key`（`day:` + ISO 日期）或自拼 `day:{record_date}`；`record_no` 可进
+  证据，不进身份。同一报告日无论是否带 `record_no` / `report_key` 形状变化，
+  `eventId` 不变。
 - 上游可能新增的 `report_id` 暂不读取、不进身份。
 - 通道只进 `context.channel` 与 `evidence.rawAttributes`，绝不进身份字段。
 - 缺原生 ID / 缺报告日 / 空占位记录一律跳过，不回退内容散列，也不补虚构时刻。
@@ -116,19 +117,20 @@ class BmcE6HaConverter:
         record_no = _text(attributes.get(ATTRIBUTE_RECORD_NO))
         is_score = self._mapping.metric == METRIC_THERAPY_SCORE
         report_key = _report_key(attributes) if is_score else None
-        if record_no is not None:
+        if is_score:
+            if report_key is not None:
+                native_id = report_key
+                raw_native: dict[str, Any] = {ATTRIBUTE_REPORT_KEY: report_key}
+            else:
+                native_id = None
+                raw_native = {}
+        elif record_no is not None:
             native_id = record_no
-            raw_native: dict[str, Any] = {ATTRIBUTE_RECORD_NO: record_no}
-        elif not is_score:
+            raw_native = {ATTRIBUTE_RECORD_NO: record_no}
+        else:
             # 非评分指标不读 report_key；也不能用内容散列兜底，
             # 那会把同一记录的不同通道算成不同事件
             return ConversionSkip(REASON_NATIVE_ID_MISSING)
-        elif report_key is not None:
-            native_id = report_key
-            raw_native = {ATTRIBUTE_REPORT_KEY: report_key}
-        else:
-            native_id = None
-            raw_native = {}
         raw_date = attributes.get(ATTRIBUTE_RECORD_DATE)
         if raw_date is None or (isinstance(raw_date, str) and not raw_date.strip()):
             return ConversionSkip(REASON_TIME_UNAVAILABLE)
@@ -181,11 +183,13 @@ class BmcE6HaConverter:
     ) -> HealthEvent | ConversionSkip:
         """补上适配器身份与通道信息；这些字段都不参与 eventId。"""
         channel = _text(attributes.get(ATTRIBUTE_SOURCE))
-        # 日键自拼时实体上并没有 record_no，证据里也不能凭空造一个
         raw_attributes: dict[str, Any] = {
             **raw_native,
             ATTRIBUTE_RECORD_DATE: report_day.isoformat(),
         }
+        record_no_evidence = _text(attributes.get(ATTRIBUTE_RECORD_NO))
+        if record_no_evidence is not None:
+            raw_attributes[ATTRIBUTE_RECORD_NO] = record_no_evidence
         if channel is not None:
             raw_attributes[ATTRIBUTE_SOURCE] = channel
         payload = event.model_dump(mode="json", by_alias=True)
