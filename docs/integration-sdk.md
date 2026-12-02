@@ -69,7 +69,7 @@ data:
 }
 ```
 
-原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象；`native_id_missing` 与 `record_empty` 是 bmc-e6-ha 适配器专用的跳过原因（缺原生记录号、空占位记录）。
+原因码闭集见 `converters.py` 的 `CONVERSION_REASONS` 与 `mapping.py` 的 `REASON_CODES`。`event_invalid` 表示不满足契约；`record_not_object` 表示记录不是对象；`native_id_missing` 与 `record_empty` 是 bmc-e6-ha 适配器专用的跳过原因（缺原生记录号、空占位记录）。缺原生 ID 一律跳过，只有 bmc-e6-ha 的评分指标按报告日键（`report_key` 或 `day:{record_date}`）例外。
 
 从 Python 集成调用时：
 

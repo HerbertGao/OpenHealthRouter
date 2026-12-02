@@ -48,7 +48,7 @@
 
 ### D4: 三种跳过互不掩盖，缺原生 ID 不退回内容散列
 
-先看 `record_no`：缺失即 `native_id_missing`。再看 `record_date`。最后跑映射（值/单位/时间）。空占位记录按无治疗时长判断：属性中的 `treatTime` / `treat_time_h` 为 0，或本条就是治疗时长且值为 0，判为 `record_empty`。AHI、漏气率、评分等为 0 仍可能是有效读数，不得一律跳过。
+先看 `record_no`：缺失即 `native_id_missing`（评分例外，见 D7）。再看 `record_date`。最后跑映射（值/单位/时间）。空占位记录按无治疗时长判断：属性中的 `treatTime` / `treat_time_h` / `runTime` 为 0，或本条就是治疗时长且值为 0，判为 `record_empty`。AHI、漏气率、评分等为 0 仍可能是有效读数，不得一律跳过。
 
 缺原生 ID 时**必须**跳过：模式 B 的内容散列会把同一记录的不同通道算成不同事件，正是本期要排除的重复计数。两个新原因码加入 `converters.CONVERSION_REASONS` 闭集。
 
@@ -60,6 +60,17 @@
 
 ### D6: 实体选择靠配置，不猜 ID
 
-适配器只读映射里配置的 `source_entity`，不写死任何 `sensor.bmc_*`。属性名 `record_no` / `record_date` / `source` 是 bmc-e6-ha 自己的契约，属于来源事实，不是实体 ID，因此在适配器内固定；表单选中该适配器时会自动写入 `native_id_attribute=record_no`、`observed_at_attribute=record_date`，让保存校验与运行时语义一致。
+适配器只读映射里配置的 `source_entity`，不写死任何来源实体 ID。属性名 `record_no` / `record_date` / `source` 是 bmc-e6-ha 自己的契约，属于来源事实，不是实体 ID，因此在适配器内固定；表单选中该适配器时会自动写入 `native_id_attribute=record_no`、`observed_at_attribute=record_date`，让保存校验与运行时语义一致。
 
 bmc-e6-ha 的约 730 条热数据上限是采集侧缓冲，不是本仓库容量：本仓只按事件追加，不做环形覆盖。
+
+### D7: 评分缺 `record_no` 时用报告日键（真机校对后补）
+
+首轮真机校对发现云端评分实体只有 `record_date`、`score_title`、`score_summary` 与 `source`（取值 `day`，回退 `card`），没有任何记录号，所以按 D4 一律 `native_id_missing`，评分永远入不了库。决策：只对 `sleep.therapy_score` 把原生 ID 改成报告日键，取值顺序为 `record_no` → 合法 `report_key` → 自拼 `day:{record_date}`。`report_key` 只接受 `day:` + 合法 ISO 日期（用 `date.fromisoformat` 校验并归一为 `day:YYYY-MM-DD`）；`card`、空白、非字符串、非法日期一律忽略，退回自拼值。自拼值与 `report_key` 同形，这样上游 bmc-e6-ha 补上 `report_key`（尚未合并）后，同一天评分的 `eventId` 不变；适配器已向前兼容。
+
+- 备选：借用 BLE 的 `record_no` → 拒绝：评分是独立指标与独立记录，借号会把评分错绑到另一个记录上。
+- 备选：退回内容散列 → 拒绝：`score_title` / `score_summary` 随文案或通道变化，同一天会分裂成多条，且违反 D4 的排除目标。
+- 备选：改用 `report_id` → 拒绝：上游可能新增该属性，但它是按记录而非按日，跨升级不稳定；不读即不进身份。
+- 备选：把 `card` 当 `report_key` 直接用 → 拒绝：那是通道兜底固定值，同一天的所有兜底上报共用一个键，和日键格式不一致。
+- `report_key` 与 `record_date` 日期不一致时以 `report_key` 为身份且不静默纠正：纠正等于用两个来源猜一个日期，可观测性更差；观察日仍取 `record_date`，无日期则 `time_unavailable`（`report_key` 不是时间来源）。
+- 日键派生时 `evidence.rawAttributes` 只放真实存在的 `record_date`、`source` 与（若采用）`report_key`，不伪造 `record_no`。

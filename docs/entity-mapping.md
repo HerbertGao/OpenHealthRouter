@@ -107,10 +107,11 @@ HA 重启后不默认回放 Recorder。需要历史导入时，应作为独立�
 
 bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上的属性。选择器是映射的 `adapter` 字段（默认 `entity-mapper`，选 `bmc-e6-ha` 才走本适配器），代码在 `custom_components/openhealthrouter/bmc_e6_ha.py`。
 
-- 实体选择完全由映射的 `source_entity` 决定，适配器不写死任何 `sensor.bmc_*`；选中的实体由用户在表单里挑，名字随设备名与翻译变化都不影响。
+- 实体选择完全由映射的 `source_entity` 决定，适配器不写死任何来源实体 ID；选中的实体由用户在表单里挑，名字随设备名与翻译变化都不影响。
 - `record_no` → `source.nativeId`；`source.integration` 固定为 `bmc-e6-ha`，与通道无关。
-- 通道 `ble` / `cloud` / `mini_ble` 只写入 `context.channel` 与 `evidence.rawAttributes.source`，**不进身份字段**。
-- `record_date` → 观察日，事件恒为 `precision: day`；属性即使编码成当天 `T12:00:00`，也只取日期。
+- 通道 `ble` / `cloud` / `mini_ble`（治疗实体）与 `day` / `card`（云端评分实体）只写入 `context.channel` 与 `evidence.rawAttributes.source`，**不进身份字段**。评分的来源值是 `day` 或回退值 `card`，不是 `cloud`。
+- `record_date` → 观察日，事件恒为 `precision: day`。真机上两类实体的 `record_date` 都是纯 `YYYY-MM-DD`（集成层已剥掉 `T12:00:00`），适配器仍兼容带时间的写法，只取日期部分。
+- 评分的原生 ID 取值顺序：① 属性 `record_no`；② 属性 `report_key`（只接受 `day:` + 合法 ISO 日期，如 `day:2026-11-11`；空白、非字符串、`card` 这类固定值、`day:` 后日期非法都忽略并退回 ③）；③ 自拼 `day:{record_date 的日期部分}`。③ 与 ② 完全同形，所以上游以后补上 `report_key` 时，同一天评分的 `eventId` 不变（基本格式 `day:20261111` 也归一到同一形式）。`report_key` 与 `record_date` 不一致时身份以 `report_key` 为准，不静默纠正；两者都没有时按缺报告日跳过。上游可能新增的 `report_id` 暂不读取、不进身份（跨升级不稳定）。
 - `newest_record_no` / `newest_record_date` 只表示设备最新记录，不替代当前记录的身份与日期。
 - HA 中“最新一晚”的实体只是投影，不能代替完整历史事件。
 
@@ -139,12 +140,12 @@ bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上�
 
 | 情况 | 原因码 | 说明 |
 | --- | --- | --- |
-| 缺 `record_no` | `native_id_missing` | 绝不退回内容散列，否则同一记录的不同通道会被算成两个事件 |
-| 缺 `record_date` | `time_unavailable` | 即使映射配了时间回退也不回退 `last_changed`，不补虚构时刻 |
+| 缺 `record_no` | `native_id_missing` | 仅非评分指标；评分改用 `report_key` / 报告日键。绝不退回内容散列，否则同一记录的不同通道会被算成两个事件 |
+| 缺 `record_date` | `time_unavailable` | 即使映射配了时间回退也不回退 `last_changed`，不补虚构时刻；评分也一样，`report_key` 不能替代报告日 |
 | `record_date` 不可解析 | `time_not_parseable` | 只记录原因码，不带原始值 |
-| 治疗时长为 0，或属性中的 `treatTime` / `treat_time_h` 为 0 | `record_empty` | 日期边界/次日占位记录，没有有效治疗数据 |
+| 治疗时长为 0，或属性中的 `treatTime` / `treat_time_h` / `runTime` 为 0 | `record_empty` | 日期边界/次日占位记录，没有有效治疗数据 |
 
-空占位记录按“无治疗时长”判断，而不是“指标恰好为 0”。bmc-e6-ha 在采集侧已用 `treatTime > 0` 跳过次日空记录，以免和真实的 0 AHI 夜晚无法区分；本适配器沿用同一信号。AHI、漏气率、评分等为 0 仍可能是有效读数，会入库。若实体属性带有 `treatTime` 或 `treat_time_h` 且为 0，则任何指标都跳过。
+空占位记录按“无治疗时长”判断，而不是“指标恰好为 0”。bmc-e6-ha 在采集侧已用 `treatTime > 0` 跳过次日空记录，以免和真实的 0 AHI 夜晚无法区分；本适配器沿用同一信号。AHI、漏气率、评分等为 0 仍可能是有效读数，会入库。若实体属性带有 `treatTime`、`treat_time_h` 或 `runTime` 且为 0，则任何指标都跳过；三者按此优先级取第一个有效值。治疗实体本身不带 `treatTime` / `treat_time_h`（只有 `runTime` 秒数），空夜拦截已在采集侧完成，适配器把 `runTime == 0` 当作同一信号的第三顺位。
 
 ### 观察与派生分离
 
@@ -153,7 +154,7 @@ bmc-e6-ha 不需要重写采集逻辑：适配器只读它已经写在实体上�
 - 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
 - bmc-e6-ha 的约 730 条热数据上限是采集侧缓冲，不是本仓存储上限：本仓只按事件追加，不做环形覆盖。
 
-具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位，真机字段校对（属性名、`record_date` 编码、空记录形态）收在后续变更里，当前验收全部基于合成数据。
+具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位。真机形状校对已完成首轮：治疗实体的 `record_no` / `record_date` / `source` 契约与适配器一致，云端评分实体没有 `record_no`，本次已按报告日键修复入不了库的问题；空夜记录、BLE 与云端切换、多设备同号仍未观察到，相关判定继续按合成约定，收在 `openspec/changes/bmc-e6-ha-adapter/` 的后续任务里。上游 bmc-e6-ha 的 `report_key` 尚未合并，适配器已按上面的顺序向前兼容。
 
 ## 7. Apple Health 日汇总（HA Companion 健康传感器）
 

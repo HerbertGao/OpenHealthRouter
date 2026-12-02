@@ -4,9 +4,14 @@
 不重写 bmc-e6-ha 的采集逻辑，只做接收与映射：
 
 - 属性契约由 bmc-e6-ha 决定：`record_no`、`record_date`、`source`（ble / cloud /
-  mini_ble）。
+  mini_ble / day / card）。治疗实体的 `treatTime` / `treat_time_h` / `runTime`
+  只在判断空占位记录时读取。
 - 实体选择仍由映射的 `source_entity` 决定，这里不猜任何实体 ID。
 - `record_no` → `source.nativeId`；`record_date` → 观察日（`precision: day`）。
+- 云端评分实体没有 `record_no`：原生 ID 依次取合法 `report_key`（`day:` + ISO
+  日期）、自拼日键 `day:{record_date}`，同一报告日的重复上报（含 day / card
+  两个通道）因此仍只入库一条。
+- 上游可能新增的 `report_id` 暂不读取、不进身份。
 - 通道只进 `context.channel` 与 `evidence.rawAttributes`，绝不进身份字段。
 - 缺原生 ID / 缺报告日 / 空占位记录一律跳过，不回退内容散列，也不补虚构时刻。
 """
@@ -42,7 +47,12 @@ INTEGRATION = "bmc-e6-ha"
 
 ATTRIBUTE_RECORD_NO = "record_no"
 ATTRIBUTE_RECORD_DATE = "record_date"
+ATTRIBUTE_REPORT_KEY = "report_key"
 ATTRIBUTE_SOURCE = "source"
+ATTRIBUTE_RUN_TIME = "runTime"
+
+METRIC_THERAPY_SCORE = "sleep.therapy_score"
+DAY_KEY_PREFIX = "day:"
 
 
 def _text(value: Any) -> str | None:
@@ -54,6 +64,22 @@ def _text(value: Any) -> str | None:
     if isinstance(value, int):
         return str(value)
     return None
+
+
+def _report_key(attributes: dict[str, Any]) -> str | None:
+    """评分日键：只接受 `day:` + 合法 ISO 日期；card、空白、非法日期均忽略。"""
+    value = attributes.get(ATTRIBUTE_REPORT_KEY)
+    if not isinstance(value, str):
+        return None
+    key = value.strip()
+    if not key.startswith(DAY_KEY_PREFIX):
+        return None
+    try:
+        day = date.fromisoformat(key.removeprefix(DAY_KEY_PREFIX))
+    except ValueError:
+        return None
+    # 归一成与自拼值完全同形，上游给基本格式也不会把同一天分裂成两个事件
+    return f"{DAY_KEY_PREFIX}{day.isoformat()}"
 
 
 def _report_day(value: Any) -> date | None:
@@ -88,25 +114,40 @@ class BmcE6HaConverter:
     def convert(self) -> HealthEvent | ConversionSkip:
         attributes = dict(self._view.attributes)
         record_no = _text(attributes.get(ATTRIBUTE_RECORD_NO))
-        if record_no is None:
-            # 没有原生记录 ID 时不能用内容散列兜底：那会把同一记录的不同通道算成不同事件
+        is_score = self._mapping.metric == METRIC_THERAPY_SCORE
+        report_key = _report_key(attributes) if is_score else None
+        if record_no is not None:
+            native_id = record_no
+            raw_native: dict[str, Any] = {ATTRIBUTE_RECORD_NO: record_no}
+        elif not is_score:
+            # 非评分指标不读 report_key；也不能用内容散列兜底，
+            # 那会把同一记录的不同通道算成不同事件
             return ConversionSkip(REASON_NATIVE_ID_MISSING)
+        elif report_key is not None:
+            native_id = report_key
+            raw_native = {ATTRIBUTE_REPORT_KEY: report_key}
+        else:
+            native_id = None
+            raw_native = {}
         raw_date = attributes.get(ATTRIBUTE_RECORD_DATE)
         if raw_date is None or (isinstance(raw_date, str) and not raw_date.strip()):
             return ConversionSkip(REASON_TIME_UNAVAILABLE)
         report_day = _report_day(raw_date)
         if report_day is None:
             return ConversionSkip(REASON_TIME_NOT_PARSEABLE)
+        if native_id is None:
+            # 与 report_key 完全同形，上游以后补上该属性时同日 eventId 不变
+            native_id = f"{DAY_KEY_PREFIX}{report_day.isoformat()}"
 
         converted = map_state_to_event(
             self._adapter_mapping(),
-            self._adapter_view(attributes, report_day, record_no),
+            self._adapter_view(attributes, report_day, native_id),
         )
         if isinstance(converted, Skipped):
             return ConversionSkip(converted.reason)
         if _is_empty_record(converted, attributes):
             return ConversionSkip(REASON_RECORD_EMPTY)
-        return self._annotate(converted, attributes, record_no, report_day)
+        return self._annotate(converted, attributes, raw_native, report_day)
 
     def _adapter_mapping(self) -> EntityMapping:
         """属性契约属于适配器：映射里配置的原生 ID / 观察时间属性不参与。"""
@@ -119,14 +160,14 @@ class BmcE6HaConverter:
         )
 
     def _adapter_view(
-        self, attributes: dict[str, Any], report_day: date, record_no: str
+        self, attributes: dict[str, Any], report_day: date, native_id: str
     ) -> StateView:
         return replace(
             self._view,
             attributes={
                 **attributes,
                 ATTRIBUTE_RECORD_DATE: report_day,
-                ATTRIBUTE_RECORD_NO: record_no,
+                ATTRIBUTE_RECORD_NO: native_id,
             },
             integration=self._integration,
         )
@@ -135,13 +176,14 @@ class BmcE6HaConverter:
         self,
         event: HealthEvent,
         attributes: dict[str, Any],
-        record_no: str,
+        raw_native: dict[str, Any],
         report_day: date,
     ) -> HealthEvent | ConversionSkip:
         """补上适配器身份与通道信息；这些字段都不参与 eventId。"""
         channel = _text(attributes.get(ATTRIBUTE_SOURCE))
+        # 日键自拼时实体上并没有 record_no，证据里也不能凭空造一个
         raw_attributes: dict[str, Any] = {
-            ATTRIBUTE_RECORD_NO: record_no,
+            **raw_native,
             ATTRIBUTE_RECORD_DATE: report_day.isoformat(),
         }
         if channel is not None:
@@ -162,7 +204,11 @@ class BmcE6HaConverter:
 
 
 def _therapy_seconds(attributes: dict[str, Any]) -> float | None:
-    """若实体属性带了治疗时长信号，换算成秒；0 表示这一晚没有治疗数据。"""
+    """若实体属性带了治疗时长信号，换算成秒；0 表示这一晚没有治疗数据。
+
+    治疗实体带 `treatTime` / `treat_time_h`，只有 `runTime` 秒数；三者按此
+    优先级取第一个有效值。
+    """
     raw = attributes.get("treatTime")
     if raw is not None and raw != "":
         try:
@@ -175,6 +221,12 @@ def _therapy_seconds(attributes: dict[str, Any]) -> float | None:
             return float(hours) * 3600.0
         except TypeError, ValueError:
             return None
+    seconds = attributes.get(ATTRIBUTE_RUN_TIME)
+    if seconds is not None and seconds != "":
+        try:
+            return float(seconds)
+        except TypeError, ValueError:
+            return None
     return None
 
 
@@ -182,8 +234,8 @@ def _is_empty_record(event: HealthEvent, attributes: dict[str, Any]) -> bool:
     """空占位记录 = 无治疗时长，而不是“指标恰好为 0”。
 
     bmc-e6-ha 在采集侧会跳过 treatTime 为 0 的次日空记录，以免和真实的
-    0 AHI 夜晚无法区分。适配器沿用同一信号：有 treatTime / treat_time_h
-    时只看它是否为 0；否则仅当本条就是治疗时长且值为 0 时跳过。
+    0 AHI 夜晚无法区分。适配器沿用同一信号：有 treatTime / treat_time_h /
+    runTime 时只看它是否为 0；否则仅当本条就是治疗时长且值为 0 时跳过。
     AHI、漏气率、评分等为 0 仍可能是有效读数，不得一律丢弃。
     """
     treat = _therapy_seconds(attributes)

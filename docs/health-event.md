@@ -160,7 +160,7 @@
 
 ## 7. 事件 ID 与校验
 
-有原生 ID 时，`eventId` 以来源集成、设备、原生 ID 和指标为输入稳定生成；`recordNo`、平台样本 UUID 等仍保留在 `source.nativeId`。没有原生 ID 时，以来源实体、规范值、观察时间和相关属性生成内容散列。
+有原生 ID 时，`eventId` 以来源集成、设备、原生 ID 和指标为输入稳定生成；`recordNo`、平台样本 UUID 等仍保留在 `source.nativeId`。没有原生 ID 时，以来源实体、规范值、观察时间和相关属性生成内容散列。缺原生 ID 一律跳过，只有 bmc-e6-ha 的云端评分按报告日键（`report_key` 或 `day:{record_date}`）例外。
 
 同一原生记录的到达通道（如 bmc-e6-ha 的 `ble` / `cloud` / `mini_ble`）不是身份：它写在 `context.channel` 与 `evidence.rawAttributes` 里，所以同一记录的重复到达不会新增行，也不会因为值或时间略有差异而分裂。反过来，缺原生 ID 的来源不应退回内容散列来“兼容”多通道，那会把同一条记录算成多个事件。
 
