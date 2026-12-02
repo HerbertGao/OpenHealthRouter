@@ -15,7 +15,11 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service import async_register_admin_service
@@ -32,7 +36,8 @@ from .export import (
     to_ndjson,
 )
 from .ingestion import RuntimeData, update_signal
-from .store import DeliveryRecord, StoreError, time_key
+from .metrics import list_metrics
+from .store import DeliveryRecord, QueryFilters, StoreError, time_key
 from .views import runtime_for
 from .webhook import WebhookTarget, async_deliver
 
@@ -40,7 +45,10 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_EXPORT_WEBHOOK = "export_webhook"
 SERVICE_INGEST_EVENTS = "ingest_events"
+SERVICE_QUERY_EVENTS = "query_events"
 MAX_INGEST_BATCH = 200
+DEFAULT_QUERY_LIMIT = 50
+MAX_QUERY_LIMIT = 200
 
 
 def _event_batch(value: Any) -> list[Any]:
@@ -79,6 +87,36 @@ _EXPORT_SCHEMA = Schema(
 )
 
 _INGEST_SCHEMA = Schema({Required("events"): _event_batch})
+
+
+def _query_limit(value: Any) -> int:
+    try:
+        limit = int(value)
+    except TypeError, ValueError:
+        raise Invalid(f"limit 需要 1-{MAX_QUERY_LIMIT} 的整数") from None
+    if not 1 <= limit <= MAX_QUERY_LIMIT:
+        raise Invalid(f"limit 需要 1-{MAX_QUERY_LIMIT} 的整数")
+    return limit
+
+
+def _opt_subject(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        raise Invalid("subject_ref 不能为空")
+    return text
+
+
+_QUERY_SCHEMA = Schema(
+    {
+        Optional("subject_ref", default=None): _opt_subject,
+        Optional("metric", default=None): _opt_str_list,
+        Optional("since", default=None): _opt_datetime,
+        Optional("until", default=None): _opt_datetime,
+        Optional("limit", default=DEFAULT_QUERY_LIMIT): _query_limit,
+    }
+)
 
 
 def load_target(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -258,10 +296,68 @@ def async_register_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.OPTIONAL,
     )
 
+    async def _query(call: ServiceCall) -> dict[str, Any]:
+        return await async_handle_query_events(hass, call)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_QUERY_EVENTS,
+        _query,
+        schema=_QUERY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
 
 def async_remove_services(hass: HomeAssistant) -> None:
-    for service in (SERVICE_EXPORT_WEBHOOK, SERVICE_INGEST_EVENTS):
+    for service in (
+        SERVICE_EXPORT_WEBHOOK,
+        SERVICE_INGEST_EVENTS,
+        SERVICE_QUERY_EVENTS,
+    ):
         hass.services.async_remove(DOMAIN, service)
+
+
+async def async_handle_query_events(
+    hass: HomeAssistant, call: ServiceCall
+) -> dict[str, Any]:
+    """只读查询：只读本地事件库，不改存储、不产生导入/导出。
+
+    返回 camelCase 事件本体（本地管理员上下文）。上限与指标闭集在入口校验，
+    不在存储基层叠第二次过滤。
+    """
+    await _require_admin(hass, call)
+
+    runtime: RuntimeData | None = runtime_for(hass)
+    if runtime is None or not runtime.store.is_available:
+        raise HomeAssistantError("集成尚未就绪")
+
+    data = dict(call.data)
+    metrics = data.get("metric")
+    unknown = sorted(set(metrics or ()) - set(list_metrics()))
+    if unknown:
+        raise ServiceValidationError(f"未注册的指标: {unknown}")
+    since: datetime | None = data.get("since")
+    until: datetime | None = data.get("until")
+    for name, moment in (("since", since), ("until", until)):
+        if moment is not None and moment.tzinfo is None:
+            raise ServiceValidationError(f"{name} 必须带时区")
+
+    filters = QueryFilters(
+        subject_ref=data.get("subject_ref"),
+        metrics=frozenset(metrics) if metrics else None,
+        since=since,
+        until=until,
+        limit=data["limit"],
+    )
+    # 关键字传参：避免把已校验的 filters 当成裸 SQL 标识符（非字符串拼接）
+    events, total = await runtime.store.query(filters=filters)
+    return {
+        "events": [event.model_dump(mode="json", by_alias=True) for event in events],
+        "returned": len(events),
+        "total": total,
+        "limit": filters.limit,
+    }
 
 
 async def async_handle_ingest_events(

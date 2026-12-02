@@ -149,9 +149,13 @@ def validate_mapping(
     spec = get_metric(mapping.metric)
     if spec is None:
         errors.append("metric_not_registered")
-    elif mapping.unit not in spec.allowed_units:
-        # 保存校验走字面量：不接受"仅归一后相同"的写法
-        errors.append("unit_not_allowed")
+    else:
+        if mapping.unit not in spec.allowed_units:
+            # 保存校验走字面量：不接受"仅归一后相同"的写法
+            errors.append("unit_not_allowed")
+        if spec.aggregation == "daily" and mapping.observed_at_attribute is None:
+            # 日汇总指标只能取自来源报告日，不允许回退到 HA 状态时间
+            errors.append("observed_date_required")
 
     if mapping.provenance_type not in _PROVENANCE_TYPES:
         errors.append("provenance_not_registered")

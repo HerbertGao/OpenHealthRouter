@@ -82,17 +82,64 @@ await hass.services.async_call(
 
 ## 4. 如何注册指标
 
-指标注册表在 `custom_components/openhealthrouter/metrics.py`。新增指标是一个兼容变更，不需要升 `schemaVersion` 主版本：
+指标注册表在 `custom_components/openhealthrouter/metrics.py`。新增指标是一个兼容变更，不需要升 `schemaVersion` 主版本，也不需要改映射或校验代码：
 
-1. 在 `_METRICS` 增加 `MetricSpec(metric, allowed_units, canonical_unit)`。
+1. 在 `_specs()` 增加一条 `MetricSpec(metric, allowed_units, canonical_unit, category, aggregation, value_range)`。`category` 只能取 `CATEGORIES` 中的值；`aggregation` 取 `instant`（单次测量）或 `daily`（日汇总）；`value_range` 是 canonical 单位下的闭区间，只用于拦住明显非物理的值。
 2. 需要非规范单位换算时，在 `_CONVERSIONS` 增加显式 `(metric, from, to) -> factor`；不要做隐式模糊匹配。
 3. 新质量代码加入 `ISSUE_CODES`，并说明它表达的限制。
 4. 在 `tests/fixtures/synthetic/vectors/` 增加接受/拒绝向量；接受向量由模型计算 `expected_id`，禁止手写。
-5. 同步 `docs/health-event.md` 与 `contracts/health-event.v1.schema.json`（运行 `scripts/check_contracts.py --fix`）。
+5. 同步 `docs/health-event.md` 的指标表与 `contracts/health-event.v1.schema.json`（运行 `scripts/check_contracts.py --fix`）。
+
+当前已注册指标：
+
+| 指标 | 规范单位 | 可接受单位 | 聚合 |
+| --- | --- | --- | --- |
+| `body.weight` | `kg` | `kg`、`lb` | 瞬时 |
+| `body.fat_percentage` | `%` | `%` | 瞬时 |
+| `body.bmi` | `kg/m²` | `kg/m²` | 瞬时 |
+| `sleep.apnea_hypopnea_index` | `events/h` | `events/h` | 日汇总 |
+| `sleep.therapy_duration` | `h` | `h`、`min` | 日汇总 |
+| `sleep.therapy_leak_rate` | `L/min` | `L/min` | 日汇总 |
+| `sleep.therapy_score` | `score` | `score` | 日汇总 |
+| `sleep.duration` | `h` | `h`、`min` | 日汇总 |
+| `activity.steps` | `steps` | `steps` | 日汇总 |
+| `cardiac.resting_heart_rate` | `bpm` | `bpm` | 日汇总 |
+
+日汇总指标（`aggregation == "daily"`）的 HA 映射必须声明 `observedAtAttribute`，从来源属性读取报告日；保存时不允许只用 `fallbackTime` 回退到 HA 状态时间。契约对 canonical 单位下的数值做范围检查，超出注册表范围的事件被拒绝。
 
 指标命名使用 `<领域>.<测量>` 的小写形式，例如 `body.weight`。复合测量（如血压）不属于当前注册表；需要时先提交 OpenSpec 提案，扩展组件语义后再实现。
 
-## 5. 契约与隐私红线
+## 5. 只读查询
+
+管理员服务 `openhealthrouter.query_events` 返回已存事件，供本地脚本、仪表盘或二次开发读取，不替代存储层：
+
+```yaml
+service: openhealthrouter.query_events
+data:
+  subject_ref: subject_local_1
+  metric: [body.weight]
+  since: "2026-11-01T00:00:00+08:00"
+  until: "2026-11-30T00:00:00+08:00"
+  limit: 50
+response_variable: result
+```
+
+```json
+{
+  "events": [{"eventId": "evt_...", "subjectRef": "subject_local_1", "metric": "body.weight", "value": 72.4}],
+  "returned": 1,
+  "total": 1,
+  "limit": 50
+}
+```
+
+- 只读：不写存储、不做导入或导出、不发网络请求；
+- 仅管理员可调用，且必须接收响应；
+- `limit` 为 1–200（默认 50），`since`/`until` 必须带时区，未知指标被拒绝；
+- 服务按观察时间倒序返回，`total` 是同一筛选条件下的总数，超过 `limit` 时用更窄的时间窗而不是翻页；
+- 响应是完整的 camelCase 事件（含测量者、设备引用与原始属性），只能留在本地管理员上下文。对外输出仍走导出层级开关。
+
+## 6. 契约与隐私红线
 
 - 只能通过 `HealthEvent.model_validate` 构造事件。不要拼 SQL、不要跳过 Pydantic 校验、不要手写 `eventId`（模型会校验输入与自算值一致）。
 - 不要用姓名、手机号、邮箱或设备序列号作为 `subjectRef`；使用调用方自己的本地内部 ID。HA 映射的测量者需要在 Options Flow 登记。
@@ -101,7 +148,7 @@ await hass.services.async_call(
 - 不要在核心引入云 OCR、医院门户抓取或 FHIR SDK。相关能力需要独立提案。
 - 示例、测试和向量只能使用 `tests/fixtures/synthetic/` 约定的虚构数据。
 
-## 6. 第二个非 HA 来源样板
+## 7. 第二个非 HA 来源样板
 
 `examples/synthetic_apple_health_converter.py` 演示一个只读导出文件的转换器：合成记录只有日期，因此事件使用 `precision: day`，`source.kind` 为 `apple_health_export`。它不是生产集成，也不读取真实 Apple Health 导出。
 

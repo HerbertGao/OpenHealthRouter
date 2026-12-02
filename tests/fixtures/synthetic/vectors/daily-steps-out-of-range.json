@@ -1,0 +1,38 @@
+{
+  "name": "daily-steps-out-of-range",
+  "input": {
+    "schemaVersion": "1.0",
+    "subjectRef": "subject_local_1",
+    "observedAt": {
+      "start": "2026-11-12",
+      "precision": "day",
+      "timezone": "Asia/Shanghai"
+    },
+    "recordedAt": "2026-11-12T09:00:01+08:00",
+    "deviceRef": "device_local_1",
+    "provenance": {
+      "type": "observation",
+      "capturedBy": "device",
+      "converter": "entity-mapper@1"
+    },
+    "quality": {
+      "status": "valid",
+      "confirmation": "unconfirmed",
+      "issues": []
+    },
+    "context": {},
+    "evidence": {
+      "rawAttributes": {}
+    },
+    "metric": "activity.steps",
+    "value": 250000,
+    "unit": "steps",
+    "source": {
+      "kind": "ha_entity",
+      "integration": "synthetic_phone",
+      "entityId": "sensor.synthetic_phone_steps"
+    }
+  },
+  "expect": "reject",
+  "expected_error_contains": "超出取值范围"
+}

@@ -4,7 +4,7 @@ OpenHealthRouter 是一个本地优先的健康数据路由层。它复用 Home 
 
 它不是一个新的设备接入平台，也不是医疗诊断系统。
 
-> **项目状态：0.3.0 框架版。** 仓库已包含可安装的 Home Assistant custom integration、SQLite 事件库、实体映射、管理员 NDJSON 导出、确认后的 HMAC Webhook 和入站批量写入服务。当前指标主要是 `body.weight`、`body.fat_percentage`、`body.bmi`，还不是病历、用药或化验中台。真实体脂秤人工验收与发布验收尚未完成（见 [设备验收清单](docs/device-acceptance.md)），因此未标记 MVP。
+> **项目状态：0.3.0 框架版。** 仓库已包含可安装的 Home Assistant custom integration、SQLite 事件库、实体映射、管理员 NDJSON 导出、确认后的 HMAC Webhook、入站批量写入服务与只读查询服务。指标登记表已覆盖体脂、睡眠治疗（瑞迈特类 AHI、治疗时长、漏气率、云端评分）与日汇总（步数、静息心率、睡眠时长）；真实体脂秤人工验收与发布验收尚未完成（见 [设备验收清单](docs/device-acceptance.md)），因此未标记 MVP。
 
 ## 当前能做什么
 
@@ -13,6 +13,7 @@ OpenHealthRouter 是一个本地优先的健康数据路由层。它复用 Home 
 - 使用本地 SQLite 幂等写入事件，支持修正链、查询、删除和备份。
 - 由管理员流式下载 NDJSON，或经显式确认后投递到 HTTPS Webhook（HMAC-SHA256 签名）。
 - 由其他集成调用管理员服务 `openhealthrouter.ingest_events`，批量写入已规范化的 `HealthEvent`；失败记录只返回序号与原因码。
+- 由管理员服务 `openhealthrouter.query_events` 只读查询已存事件（测量者、指标、时间范围、条数上限）；它不改存储、不导出、不发网络请求。
 - 默认不进行后台持续外发；失败后保留本地事件，由用户明确重试。
 
 首版从启用映射后开始记录，不把 HA Recorder 历史自动回填为精确健康测量。数据库落点、备份与导出说明见 [隐私与安全](docs/privacy.md)。
@@ -44,6 +45,7 @@ flowchart LR
     H --> I[NDJSON 导出]
     H --> J[用户确认后的 Webhook]
     H --> K[接入状态与投递审计]
+    H --> M[query_events 只读查询]
     L[Export Policy] --> I
     L --> J
 ```

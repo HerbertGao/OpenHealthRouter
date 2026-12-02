@@ -1,0 +1,41 @@
+{
+  "name": "bmc-therapy-duration-minutes",
+  "input": {
+    "schemaVersion": "1.0",
+    "subjectRef": "subject_local_1",
+    "observedAt": {
+      "start": "2026-11-11",
+      "precision": "day",
+      "timezone": "Asia/Shanghai"
+    },
+    "recordedAt": "2026-11-12T09:00:01+08:00",
+    "deviceRef": "device_local_1",
+    "provenance": {
+      "type": "observation",
+      "capturedBy": "device",
+      "converter": "entity-mapper@1"
+    },
+    "quality": {
+      "status": "valid",
+      "confirmation": "unconfirmed",
+      "issues": []
+    },
+    "context": {},
+    "evidence": {
+      "rawAttributes": {}
+    },
+    "metric": "sleep.therapy_duration",
+    "value": 437,
+    "unit": "min",
+    "source": {
+      "kind": "ha_entity",
+      "integration": "synthetic_sleep_therapy",
+      "entityId": "sensor.synthetic_sleep_therapy_usage"
+    }
+  },
+  "expect": "accept",
+  "expected_id": "evt_64c731f5f36ad30134a8a9f500ec5f94205a90201a5dba547754f20f37bfddd5",
+  "expected_issues": [
+    "unit_converted"
+  ]
+}

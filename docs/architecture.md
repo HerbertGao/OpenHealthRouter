@@ -27,6 +27,7 @@ flowchart TD
         E --> F[(HealthEventStore)]
         F --> G[Status Sensors]
         F --> H[Export Service]
+        F --> R[query_events 只读查询]
         I[Config Entries: 映射 / 测量者 / 目标] --> D
         I --> H
     end
@@ -110,7 +111,7 @@ SQLite 提交失败时不能更新接入成功状态，也不能向发送方确�
 
 ## 6. 首版对外边界
 
-首版只提供 HA 内部的配置和导出能力，不启动独立 REST 服务。入站批量写入是 HA 管理员服务 `openhealthrouter.ingest_events`：复用管理员鉴权、事件契约校验和幂等写入，不开放匿名 HTTP 接口。后续接入 HealthTracker 或独立连接器时，再评估经过认证的 HTTP 摄入面。
+首版只提供 HA 内部的配置和导出能力，不启动独立 REST 服务。入站批量写入是 HA 管理员服务 `openhealthrouter.ingest_events`：复用管理员鉴权、事件契约校验和幂等写入，不开放匿名 HTTP 接口。只读面是管理员服务 `openhealthrouter.query_events`：按测量者、指标、时间范围和条数上限返回已存事件，不改存储、不导出。后续接入 HealthTracker 或独立连接器时，再评估经过认证的 HTTP 摄入面。
 
 bmc-e6-ha 的适配应保留 `recordNo`、真实时间精度和来源。云端评分与设备测量必须成为不同事件，不能混入同一个原始观察。
 

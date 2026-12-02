@@ -94,6 +94,7 @@
       "issue_not_registered": "An unknown quality marker was used.",
       "estimated_required": "Vendor-derived mappings must declare the estimated marker.",
       "time_source_missing": "Declare an observation time attribute or enable the fallback.",
+      "observed_date_required": "Daily summary metrics must read the report date from an observation time attribute.",
       "provenance_not_registered": "The data nature is not supported.",
       "invalid": "The submitted mapping is invalid.",
       "mapping_exists": "A mapping for this entity and metric already exists.",

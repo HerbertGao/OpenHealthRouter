@@ -114,9 +114,68 @@ bmc-e6-ha 不需要重写采集逻辑，适配器读取其已经生成的实体�
 - 云端评分使用 `derived.vendor`，不能覆盖原始设备观察；
 - HA 中“最新一晚”的实体只是投影，不能代替完整历史事件。
 
-具体指标和单位必须在适配实现前加入契约及 golden vectors，本文不提前虚构完整 BMC 字段表。
+注册表已登记瑞迈特类睡眠治疗需要的四个日汇总指标（见 `docs/health-event.md` 的指标表）：`sleep.apnea_hypopnea_index`、`sleep.therapy_duration`、`sleep.therapy_leak_rate`、`sleep.therapy_score`。映射以实体属性 `record_date` 作为观察日期，事件使用 `precision: day`：
 
-## 7. 已实现口径（第 3 期）
+```json
+{
+  "mappingId": "sensor.synthetic_sleep_therapy_ahi::sleep.apnea_hypopnea_index",
+  "sourceEntity": "sensor.synthetic_sleep_therapy_ahi",
+  "subjectRef": "subject_local_1",
+  "metric": "sleep.apnea_hypopnea_index",
+  "unit": "events/h",
+  "nativeIdFrom": "attributes.record_no",
+  "observedAtFrom": "attributes.record_date",
+  "provenanceType": "observation"
+}
+```
+
+- 日汇总指标的映射必须在表单里填写观察时间属性（这里是 `record_date`）；保存校验会以 `observed_date_required` 拒绝只靠 `fallbackTime` 回退到 HA 状态时间的映射。
+- 报告日不是 HA `last_changed`：同一晚数据在第二天被云端刷新时，`last_changed` 会变，报告日不会。
+- 云端评分映射额外声明 `provenanceType: derived.vendor` 与 `qualityIssues: [estimated]`；原始 AHI、治疗时长、漏气率保持 `observation`。
+- 治疗时长、睡眠时长可用 `min` 上报，契约层换算为 `h` 并标记 `unit_converted`。
+
+具体 BMC 字段表仍未完整定义：本仓只登记了上面的指标与单位，真机字段校验收在后续变更里。
+
+## 7. Apple Health 日汇总（HA Companion 健康传感器）
+
+HA Companion 会把 Apple Health 的日汇总值同步为 HA 实体（如 `sensor.<device>_steps`）。这类实体只提供“某一天的总量”，语义上是日汇总，因此用同一映射机制配置“实体 → 指标”，不需要新代码：
+
+```json
+[
+  {
+    "mappingId": "sensor.synthetic_phone_steps::activity.steps",
+    "sourceEntity": "sensor.synthetic_phone_steps",
+    "subjectRef": "subject_local_1",
+    "metric": "activity.steps",
+    "unit": "steps",
+    "observedAtFrom": "attributes.measured_at"
+  },
+  {
+    "mappingId": "sensor.synthetic_phone_resting_heart_rate::cardiac.resting_heart_rate",
+    "sourceEntity": "sensor.synthetic_phone_resting_heart_rate",
+    "subjectRef": "subject_local_1",
+    "metric": "cardiac.resting_heart_rate",
+    "unit": "bpm",
+    "observedAtFrom": "attributes.measured_at"
+  },
+  {
+    "mappingId": "sensor.synthetic_phone_sleep_duration::sleep.duration",
+    "sourceEntity": "sensor.synthetic_phone_sleep_duration",
+    "subjectRef": "subject_local_1",
+    "metric": "sleep.duration",
+    "unit": "h",
+    "observedAtFrom": "attributes.measured_at"
+  }
+]
+```
+
+- 实体名是占位示例（`<device>` 由用户自己的 Companion 设备名决定）；文档、测试和向量里只用合成实体名与合成数值。
+- 属性名以实际集成输出为准：示例用 `measured_at`，若实体只有日期字符串，就写成 `"2026-11-12"`，事件自动保持 `precision: day`。
+- 同一天重复同步只产生一个 `eventId`（同一实体、值、观察日期），不会重复计数。
+- Apple Health 的汇总值仍是设备侧派生的：若用户希望区分来源算法，可用 `qualityIssues: [estimated]` 标记；本仓不做医疗判断。
+- 步数、静息心率、睡眠时长都是日汇总指标，必须声明观察时间属性，不能用 `last_changed` 代替。
+
+## 8. 已实现口径（第 3–5 期）
 
 - **时间**：优先取映射声明的属性；属性带偏移时换算到 HA 配置时区，不带偏移时按配置时区解释，纯日期保持日期级精度。回退到 `last_changed` 的事件强制带 `observed_time_from_ha_state`。
 - **单位**：映射声明的单位在保存时按注册表**字面量**校验；运行时实体自带单位与映射单位归一后必须相同，不同即跳过（`unit_not_allowed`）。非规范单位由契约层换算为规范单位并标记 `unit_converted`。
@@ -124,8 +183,11 @@ bmc-e6-ha 不需要重写采集逻辑，适配器读取其已经生成的实体�
 - **原因码**：跳过原因码是与契约质量代码不相交的闭集（10 个），只出现在日志与接入状态中。
 - **转换器**：HA 实体映射是 `HaEntityConverter` 的第一个实现；`ingest_events` 服务使用 `NormalizedEventConverter`。转换失败返回原因码，不返回字段值。
 - **入站写入**：管理员服务 `openhealthrouter.ingest_events` 接收 1–200 条已规范化事件，复用同一存储、契约校验和 `eventId` 幂等规则；响应只含计数与被拒记录的序号/原因码。
+- **日汇总指标**：`aggregation == "daily"` 的指标保存时必须声明观察时间属性（`observed_date_required`），不允许只靠 `fallbackTime`；事件取属性的报告日与 `precision: day`，不用 `last_changed`。
+- **指标登记表**：类别、聚合语义、合理取值范围、规范单位与换算只在 `metrics.py` 声明；映射保存校验与契约范围校验都查同一张表，加指标不改核心代码。
+- **只读查询**：管理员服务 `openhealthrouter.query_events` 按测量者、指标集合、时间范围与 `limit` 返回已存事件；只读，不改存储，单次上限 200 条。
 
-## 8. 映射验收
+## 9. 映射验收
 
 每个来源映射至少需要以下 golden cases：
 

@@ -15,6 +15,51 @@ ingest_events:
         object:
           multiple: true
 
+query_events:
+  name: Query events
+  description: >-
+    Read stored events for a subject, metric set and time window. Admin only,
+    read-only: nothing is written, imported or exported. Returns at most 200
+    events per call; use a narrower window instead of paging.
+  fields:
+    subject_ref:
+      name: Subject reference
+      description: Local subject reference to filter on. Omit to include all.
+      required: false
+      example: subject_local_1
+      selector:
+        text:
+    metric:
+      name: Metrics
+      description: Registered metrics to include. Omit to include all.
+      required: false
+      example: body.weight
+      selector:
+        text:
+          multiple: true
+    since:
+      name: Since
+      description: Start of the window (inclusive), ISO 8601 with timezone.
+      required: false
+      selector:
+        datetime:
+    until:
+      name: Until
+      description: End of the window (exclusive), ISO 8601 with timezone.
+      required: false
+      selector:
+        datetime:
+    limit:
+      name: Limit
+      description: Maximum number of events to return (1-200, default 50).
+      required: false
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+
 export_webhook:
   name: Export to webhook
   description: >-
