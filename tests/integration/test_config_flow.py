@@ -96,7 +96,8 @@ async def test_invalid_mappings_return_error_keys(
             form["flow_id"], user_input=_form_input(mapping_factory(**overrides))
         )
         assert result.get("type") is FlowResultType.FORM, expected
-        assert expected in result.get("errors", {}), (expected, result.get("errors"))
+        errors = result.get("errors") or {}
+        assert expected in errors, (expected, errors)
         assert entry.options.get("mappings", []) == []
 
 

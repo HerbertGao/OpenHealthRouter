@@ -15,6 +15,7 @@ dev = [
     "pytest-homeassistant-custom-component>=0.13",
     "pytest>=8",
     "ruff>=0.8",
+    "ty==1.0.0",
 ]
 
 [tool.ruff]
@@ -29,6 +30,17 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pyright]
 typeCheckingMode = "basic"
 include = ["custom_components", "scripts", "tests"]
+
+[tool.ty.src]
+include = ["custom_components", "scripts", "tests"]
+
+# HA Entity 基类存根将 native_value / extra_state_attributes 标为可写；
+# 本集成传感器以只读 @property 从 runtime_data 投影状态，与 Pyright basic 一致。
+[[tool.ty.overrides]]
+include = ["custom_components/openhealthrouter/sensor.py"]
+
+[tool.ty.overrides.rules]
+incompatible-property-override = "ignore"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
