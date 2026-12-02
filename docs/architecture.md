@@ -19,13 +19,15 @@ HA Entity 是输入和可选投影，不是唯一事实源。HA Recorder 的保�
 flowchart TD
     subgraph HA[Home Assistant]
         A[现有 Integrations] --> B[State Machine]
-        B --> C[Entity Adapter]
-        C --> D[Mapping Engine]
+        B --> C[HA Entity Adapter]
+        N[其他集成或手工导入] --> O[ingest_events 管理员服务]
+        C --> D[IngestConverter]
+        O --> D
         D --> E[Validator / Normalizer]
         E --> F[(HealthEventStore)]
         F --> G[Status Sensors]
         F --> H[Export Service]
-        I[Config Entries] --> D
+        I[Config Entries: 映射 / 测量者 / 目标] --> D
         I --> H
     end
     H --> J[NDJSON]
@@ -37,9 +39,13 @@ flowchart TD
 
 只订阅映射中列出的 `state_changed` 事件，并排除 OpenHealthRouter 自己创建的实体，避免递归摄入。其他 HA 实体保持只读。
 
+### IngestConverter
+
+把外部记录转成 `HealthEvent` 的协议。`HaEntityConverter` 是第一个实现，包装既有实体映射；`NormalizedEventConverter` 接收已规范化的 camelCase JSON，供管理员服务 `openhealthrouter.ingest_events` 批量写入。`webhook_batch` 与 `fhir_bundle` 只保留种类名和接口边界：前者暂与已规范化事件同形，后者不解析、不引入 FHIR 运行时依赖。转换失败只返回闭集内的原因码，不返回字段值。
+
 ### Mapping Engine
 
-把 `entity_id + state + attributes + device metadata` 转换为候选健康事件。映射必须声明指标、取值位置、单位、测量者、时间来源和数据性质。
+把 `entity_id + state + attributes + device metadata` 转换为候选健康事件。映射必须声明指标、取值位置、单位、测量者、时间来源和数据性质。测量者引用已登记的本地 `subjectRef`；登记表在 Options Flow 中管理，只接受小写本地 ID，不接受姓名、手机号或邮箱。
 
 ### Validator / Normalizer
 
@@ -104,7 +110,7 @@ SQLite 提交失败时不能更新接入成功状态，也不能向发送方确�
 
 ## 6. 首版对外边界
 
-首版只提供 HA 内部的配置、查询和导出能力，不启动独立 REST 服务。后续接入 HealthTracker 或独立连接器时，再增加经过认证的批量摄入 API；需要独立部署时，再评估 Add-on。
+首版只提供 HA 内部的配置和导出能力，不启动独立 REST 服务。入站批量写入是 HA 管理员服务 `openhealthrouter.ingest_events`：复用管理员鉴权、事件契约校验和幂等写入，不开放匿名 HTTP 接口。后续接入 HealthTracker 或独立连接器时，再评估经过认证的 HTTP 摄入面。
 
 bmc-e6-ha 的适配应保留 `recordNo`、真实时间精度和来源。云端评分与设备测量必须成为不同事件，不能混入同一个原始观察。
 

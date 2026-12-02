@@ -25,12 +25,11 @@ from homeassistant.helpers.event import async_track_state_change_event
 
 from .async_store import AsyncEventStore
 from .const import DOMAIN
+from .converters import ConversionSkip, HaEntityConverter
 from .mapping import (
     REASON_STORE_ERROR,
     EntityMapping,
-    Skipped,
     StateView,
-    map_state_to_event,
 )
 from .store import StoreError
 
@@ -104,8 +103,8 @@ async def async_ingest_state(
     """处理一次状态变化：映射 → 写库 → 更新接入状态。"""
     if runtime.closed:
         return
-    result = map_state_to_event(mapping, _state_view(hass, state))
-    if isinstance(result, Skipped):
+    result = HaEntityConverter(mapping, _state_view(hass, state)).convert()
+    if isinstance(result, ConversionSkip):
         runtime.state = replace(runtime.state, last_skip_reason=result.reason)
         _LOGGER.debug(
             "跳过摄入 entity_id=%s mapping_id=%s reason=%s",

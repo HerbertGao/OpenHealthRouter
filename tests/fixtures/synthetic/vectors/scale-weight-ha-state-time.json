@@ -1,0 +1,44 @@
+{
+  "expect": "accept",
+  "expected_id": "evt_9f19d8821994a9b2cdbbdc535d9ac106bb197986f4e165477546e685345b0b09",
+  "expected_issues": [
+    "observed_time_from_ha_state"
+  ],
+  "input": {
+    "context": {},
+    "deviceRef": "device_local_1",
+    "evidence": {
+      "rawAttributes": {}
+    },
+    "metric": "body.weight",
+    "observedAt": {
+      "precision": "second",
+      "start": "2026-11-12T08:00:00+08:00",
+      "timezone": "Asia/Shanghai"
+    },
+    "provenance": {
+      "capturedBy": "device",
+      "converter": "entity-mapper@1",
+      "type": "observation"
+    },
+    "quality": {
+      "confirmation": "unconfirmed",
+      "issues": [
+        "observed_time_from_ha_state"
+      ],
+      "status": "valid"
+    },
+    "recordedAt": "2026-11-12T08:00:01+08:00",
+    "schemaVersion": "1.0",
+    "source": {
+      "entityId": "sensor.synthetic_scale_weight",
+      "integration": "synthetic_scale",
+      "kind": "ha_entity",
+      "nativeId": "synthetic-measurement-1001"
+    },
+    "subjectRef": "subject_local_1",
+    "unit": "kg",
+    "value": 68.2
+  },
+  "name": "scale-weight-ha-state-time"
+}

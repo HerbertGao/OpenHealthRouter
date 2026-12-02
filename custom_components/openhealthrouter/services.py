@@ -1,4 +1,4 @@
-"""导出服务：预览与确认投递。
+"""导出服务与入站写入服务。
 
 设计依据：openspec/changes/health-export/design.md D7/D8/D11/D14。
 权限：`async_register_admin_service` 只在带 user_id 时校验管理员，
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,25 +17,36 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service import async_register_admin_service
-from probatio.markers import Optional
+from probatio import Invalid
+from probatio.markers import Optional, Required
 from probatio.schema import Schema
 
 from .const import DOMAIN
+from .converters import KIND_MANUAL_SERVICE, ConversionSkip, converter_for
 from .export import (
     ExportSelection,
     filter_digest,
     select_events,
     to_ndjson,
 )
-from .ingestion import RuntimeData
-from .store import DeliveryRecord, time_key
+from .ingestion import RuntimeData, update_signal
+from .store import DeliveryRecord, StoreError, time_key
 from .views import runtime_for
 from .webhook import WebhookTarget, async_deliver
 
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_EXPORT_WEBHOOK = "export_webhook"
+SERVICE_INGEST_EVENTS = "ingest_events"
+MAX_INGEST_BATCH = 200
+
+
+def _event_batch(value: Any) -> list[Any]:
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_INGEST_BATCH:
+        raise Invalid(f"events 需要 1-{MAX_INGEST_BATCH} 条记录")
+    return value
 
 
 def _opt_datetime(value: Any) -> Any:
@@ -65,6 +77,8 @@ _EXPORT_SCHEMA = Schema(
         Optional("confirm", default=False): _opt_bool,
     }
 )
+
+_INGEST_SCHEMA = Schema({Required("events"): _event_batch})
 
 
 def load_target(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -231,3 +245,84 @@ def async_register_services(hass: HomeAssistant) -> None:
         schema=_EXPORT_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+
+    async def _ingest(call: ServiceCall) -> dict[str, Any]:
+        return await async_handle_ingest_events(hass, call)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_INGEST_EVENTS,
+        _ingest,
+        schema=_INGEST_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+
+def async_remove_services(hass: HomeAssistant) -> None:
+    for service in (SERVICE_EXPORT_WEBHOOK, SERVICE_INGEST_EVENTS):
+        hass.services.async_remove(DOMAIN, service)
+
+
+async def async_handle_ingest_events(
+    hass: HomeAssistant, call: ServiceCall
+) -> dict[str, Any]:
+    """已规范化事件的批量写入；逐条转换，成功项复用同一存储与幂等规则。"""
+    await _require_admin(hass, call)
+
+    runtime: RuntimeData | None = runtime_for(hass)
+    if runtime is None or not runtime.store.is_available:
+        raise HomeAssistantError("集成尚未就绪")
+
+    events = []
+    rejected: list[dict[str, Any]] = []
+    for index, record in enumerate(call.data["events"]):
+        result = converter_for(KIND_MANUAL_SERVICE, record).convert()
+        if isinstance(result, ConversionSkip):
+            rejected.append({"index": index, "reason": result.reason})
+            continue
+        events.append(result)
+
+    insert = None
+    if events:
+        try:
+            insert = await runtime.store.insert_events(events)
+        except StoreError:
+            # 不回传数据值与底层异常文本；事件内容已由调用方持有
+            _LOGGER.error("入站写入失败 received=%s", len(events))
+            raise HomeAssistantError("写入失败") from None
+
+    if insert is not None and insert.created:
+        latest = max(event.recorded_at for event in events)
+        runtime.state = replace(
+            runtime.state,
+            ingested_total=runtime.state.ingested_total + insert.created,
+            last_ingested_at=latest,
+            last_skip_reason=None,
+        )
+    elif insert is not None:
+        runtime.state = replace(
+            runtime.state,
+            duplicates_total=runtime.state.duplicates_total + insert.duplicates,
+        )
+    if insert is not None:
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if entries:
+            async_dispatcher_send(hass, update_signal(entries[0].entry_id))
+
+    received = len(call.data["events"])
+    created = 0 if insert is None else insert.created
+    duplicates = 0 if insert is None else insert.duplicates
+    _LOGGER.info(
+        "入站写入完成 received=%s created=%s duplicates=%s rejected=%s",
+        received,
+        created,
+        duplicates,
+        len(rejected),
+    )
+    return {
+        "received": received,
+        "created": created,
+        "duplicates": duplicates,
+        "rejected": rejected,
+    }

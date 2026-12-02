@@ -1,3 +1,20 @@
+ingest_events:
+  name: Ingest events
+  description: >-
+    Write a batch of already normalized HealthEvent JSON objects into the local
+    store. Admin only; uses the same validation and idempotent event IDs as
+    entity ingestion. Invalid records are reported by index and reason code.
+  fields:
+    events:
+      name: Events
+      description: >-
+        1-200 HealthEvent objects in the documented camelCase JSON form.
+        Records never leave the local store when they fail validation.
+      required: true
+      selector:
+        object:
+          multiple: true
+
 export_webhook:
   name: Export to webhook
   description: >-

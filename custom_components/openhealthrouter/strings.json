@@ -19,6 +19,7 @@
           "add": "Add mapping",
           "edit": "Edit mapping",
           "delete": "Delete mapping",
+          "subjects": "Manage subjects",
           "webhook": "Configure webhook target"
         }
       },
@@ -67,6 +68,14 @@
           "mapping_id": "Mapping"
         }
       },
+      "subjects": {
+        "title": "Subjects",
+        "description": "Registered local IDs: {subjects}. Use an internal ID, never a name, phone number or email. A subject referenced by a mapping cannot be removed.",
+        "data": {
+          "subject_ref": "Local subject ID to add (lowercase letters, digits, _ . -)",
+          "remove": "Registered subjects to remove"
+        }
+      },
       "webhook": {
         "title": "Webhook target",
         "description": "Exports are only sent after an explicit confirmation call. The secret is stored with the integration and is never shown again.",
@@ -92,7 +101,14 @@
       "target_url_not_https": "The URL must use HTTPS.",
       "target_url_has_credentials": "The URL must not contain credentials.",
       "target_url_has_query": "The URL must not contain a query string.",
-      "target_secret_required": "A secret is required to sign deliveries."
+      "target_secret_required": "A secret is required to sign deliveries.",
+      "subject_invalid": "Use 2-64 lowercase letters, digits, underscores, dots or hyphens, starting with a letter or digit.",
+      "subject_looks_personal": "This value looks like a phone or account number. Use a local internal ID.",
+      "subject_not_registered": "The subject is not registered. Add it under Manage subjects first.",
+      "subject_exists": "This subject is already registered.",
+      "subject_in_use": "A mapping still references this subject; change the mapping first.",
+      "subject_required": "At least one subject must stay registered.",
+      "nothing_changed": "Enter a subject to add or select one to remove."
     },
     "abort": {
       "no_mappings": "No mappings are configured yet.",

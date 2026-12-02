@@ -306,3 +306,14 @@ def test_mapping_rejects_unknown_fields() -> None:
                 "surprise": 1,
             }
         )
+
+
+def test_mapping_subject_must_be_registered() -> None:
+    mapping = _mapping(subject_ref="subject_local_2")
+    check = lambda entity: entity == "sensor.synthetic_scale_weight"  # noqa: E731
+    assert validate_mapping(mapping, check, ["subject_local_1"]) == [
+        "subject_not_registered"
+    ]
+    assert (
+        validate_mapping(mapping, check, ["subject_local_1", "subject_local_2"]) == []
+    )
