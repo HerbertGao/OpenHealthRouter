@@ -417,10 +417,13 @@ def test_score_card_report_key_is_ignored_in_favor_of_record_date() -> None:
 
 
 def test_score_card_report_key_without_record_date_is_skipped() -> None:
-    assert _skip(
-        _score_mapping(),
-        _score_view(**{ATTRIBUTE_REPORT_KEY: "card", ATTRIBUTE_RECORD_DATE: None}),
-    ) == (REASON_TIME_UNAVAILABLE)
+    attributes: dict[str, Any] = {
+        ATTRIBUTE_REPORT_KEY: "card",
+        ATTRIBUTE_RECORD_DATE: None,
+    }
+    assert _skip(_score_mapping(), _score_view(**attributes)) == (
+        REASON_TIME_UNAVAILABLE
+    )
 
 
 def test_score_invalid_day_key_is_ignored() -> None:
@@ -443,10 +446,13 @@ def test_score_report_key_basic_iso_format_matches_derived_key() -> None:
 
 def test_score_with_report_key_but_no_record_date_is_skipped() -> None:
     """观察日必须来自 record_date；report_key 不能替代报告日。"""
-    assert _skip(
-        _score_mapping(),
-        _score_view(**{ATTRIBUTE_REPORT_KEY: DAY_KEY, ATTRIBUTE_RECORD_DATE: None}),
-    ) == (REASON_TIME_UNAVAILABLE)
+    attributes: dict[str, Any] = {
+        ATTRIBUTE_REPORT_KEY: DAY_KEY,
+        ATTRIBUTE_RECORD_DATE: None,
+    }
+    assert _skip(_score_mapping(), _score_view(**attributes)) == (
+        REASON_TIME_UNAVAILABLE
+    )
 
 
 def test_unavailable_shape_score_is_skipped() -> None:
@@ -464,7 +470,11 @@ def test_unavailable_shape_score_is_skipped() -> None:
 
 
 def test_non_score_without_record_no_does_not_read_report_key() -> None:
-    view = _view(**{ATTRIBUTE_RECORD_NO: None, ATTRIBUTE_REPORT_KEY: DAY_KEY})
+    attributes: dict[str, Any] = {
+        ATTRIBUTE_RECORD_NO: None,
+        ATTRIBUTE_REPORT_KEY: DAY_KEY,
+    }
+    view = _view(**attributes)
 
     assert _skip(_mapping(), view) == REASON_NATIVE_ID_MISSING
 
