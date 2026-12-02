@@ -15,6 +15,7 @@ import pytest
 from custom_components.openhealthrouter.bmc_e6_ha import (
     ATTRIBUTE_RECORD_DATE,
     ATTRIBUTE_RECORD_NO,
+    ATTRIBUTE_REPORT_KEY,
     ATTRIBUTE_SOURCE,
     INTEGRATION,
     BmcE6HaConverter,
@@ -234,3 +235,232 @@ def test_default_integration_is_channel_independent() -> None:
 
     assert isinstance(event, HealthEvent)
     assert event.source.integration == INTEGRATION == "bmc-e6-ha"
+
+
+SCORE_ENTITY = "sensor.synthetic_bmc_e6_score"
+SCORE_TITLE = "synthetic-title"
+SCORE_SUMMARY = "synthetic-summary"
+DAY_KEY = "day:2026-11-11"
+
+
+def _score_mapping(**overrides: Any) -> EntityMapping:
+    payload: dict[str, Any] = {
+        "mapping_id": f"{SCORE_ENTITY}::sleep.therapy_score",
+        "source_entity": SCORE_ENTITY,
+        "metric": "sleep.therapy_score",
+        "unit": "score",
+        "device_ref": "device_local_1",
+        "provenance_type": "derived.vendor",
+        "quality_issues": ["estimated"],
+    }
+    payload.update(overrides)
+    return _mapping(**payload)
+
+
+def _score_view(state: str = "92", **attributes: Any) -> StateView:
+    merged: dict[str, Any] = {
+        "unit_of_measurement": "score",
+        ATTRIBUTE_RECORD_DATE: "2026-11-11",
+        ATTRIBUTE_SOURCE: "day",
+        "score_title": SCORE_TITLE,
+        "score_summary": SCORE_SUMMARY,
+    }
+    merged.update(attributes)
+    return StateView(
+        entity_id=SCORE_ENTITY,
+        state=state,
+        attributes=merged,
+        last_changed=datetime(2026, 11, 12, 9, 0, 1, tzinfo=SH),
+        timezone_name="Asia/Shanghai",
+        integration=TEST_INTEGRATION,
+    )
+
+
+def test_score_without_record_no_uses_report_day_key() -> None:
+    """云端评分没有 record_no：用报告日键，事件仍是日精度、派生且带日期通道。"""
+    event = _event(_score_mapping(), _score_view())
+
+    assert event.source.native_id == DAY_KEY
+    assert event.observed_at.precision == "day"
+    assert event.observed_at.start == date(2026, 11, 11)
+    assert event.context["channel"] == "day"
+    assert event.provenance.type == "derived.vendor"
+    assert "estimated" in event.quality.issues
+    assert ATTRIBUTE_RECORD_NO not in event.evidence.raw_attributes
+    assert event.evidence.raw_attributes[ATTRIBUTE_RECORD_DATE] == "2026-11-11"
+    assert event.evidence.raw_attributes[ATTRIBUTE_SOURCE] == "day"
+
+
+def test_score_day_key_collapses_channels_on_same_day() -> None:
+    day = _event(_score_mapping(), _score_view("90", **{ATTRIBUTE_SOURCE: "day"}))
+    card = _event(_score_mapping(), _score_view("95", **{ATTRIBUTE_SOURCE: "card"}))
+
+    assert day.event_id == card.event_id
+    assert day.context["channel"] == "day"
+    assert card.context["channel"] == "card"
+
+
+def test_score_day_key_keeps_different_days_apart() -> None:
+    first = _event(_score_mapping(), _score_view())
+    second = _event(
+        _score_mapping(), _score_view(**{ATTRIBUTE_RECORD_DATE: "2026-11-12"})
+    )
+
+    assert first.event_id != second.event_id
+    assert second.source.native_id == "day:2026-11-12"
+
+
+def test_score_same_day_with_different_values_shares_identity() -> None:
+    lower = _event(_score_mapping(), _score_view("90"))
+    higher = _event(_score_mapping(), _score_view("95"))
+
+    assert lower.event_id == higher.event_id
+
+
+def test_score_noon_encoded_record_date_yields_same_day_key() -> None:
+    noon = _event(
+        _score_mapping(), _score_view(**{ATTRIBUTE_RECORD_DATE: "2026-11-11T12:00:00"})
+    )
+    plain = _event(_score_mapping(), _score_view())
+
+    assert noon.source.native_id == DAY_KEY
+    assert noon.event_id == plain.event_id
+
+
+def test_score_prefers_record_no_over_day_key() -> None:
+    event = _event(
+        _score_mapping(),
+        _score_view(**{ATTRIBUTE_RECORD_NO: "synthetic-record-0001"}),
+    )
+
+    assert event.source.native_id == "synthetic-record-0001"
+    assert event.evidence.raw_attributes[ATTRIBUTE_RECORD_NO] == (
+        "synthetic-record-0001"
+    )
+
+
+def test_score_prefers_record_no_over_report_key() -> None:
+    event = _event(
+        _score_mapping(),
+        _score_view(
+            **{
+                ATTRIBUTE_RECORD_NO: "synthetic-record-0001",
+                ATTRIBUTE_REPORT_KEY: "day:2026-11-10",
+            }
+        ),
+    )
+
+    assert event.source.native_id == "synthetic-record-0001"
+
+
+def test_score_uses_report_key_when_present() -> None:
+    """上游补上 report_key 后，同日评分的 eventId 与自拼日键完全一致。"""
+    with_key = _event(
+        _score_mapping(), _score_view(**{ATTRIBUTE_REPORT_KEY: " day:2026-11-11 "})
+    )
+    derived = _event(_score_mapping(), _score_view())
+
+    assert with_key.source.native_id == DAY_KEY
+    assert with_key.event_id == derived.event_id
+    assert with_key.evidence.raw_attributes[ATTRIBUTE_REPORT_KEY] == DAY_KEY
+    assert ATTRIBUTE_RECORD_NO not in with_key.evidence.raw_attributes
+
+
+def test_score_report_key_wins_over_conflicting_record_date() -> None:
+    """report_key 与 record_date 不一致时不静默纠正：身份以 report_key 为准。"""
+    event = _event(
+        _score_mapping(),
+        _score_view(
+            **{
+                ATTRIBUTE_REPORT_KEY: "day:2026-11-10",
+                ATTRIBUTE_RECORD_DATE: "2026-11-11",
+            }
+        ),
+    )
+
+    assert event.source.native_id == "day:2026-11-10"
+    assert event.observed_at.start == date(2026, 11, 11)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "  ", 20261111, "card", "day:", "day:not-a-date", "day:2026-02-30"],
+)
+def test_score_falls_back_to_derived_key_when_report_key_is_unusable(
+    value: Any,
+) -> None:
+    event = _event(_score_mapping(), _score_view(**{ATTRIBUTE_REPORT_KEY: value}))
+
+    assert event.source.native_id == DAY_KEY
+    assert ATTRIBUTE_REPORT_KEY not in event.evidence.raw_attributes
+
+
+def test_score_card_report_key_is_ignored_in_favor_of_record_date() -> None:
+    """旧版/卡片兜底给固定值 card：不是日键，用 record_date 自拼。"""
+    event = _event(_score_mapping(), _score_view(**{ATTRIBUTE_REPORT_KEY: "card"}))
+
+    assert event.source.native_id == DAY_KEY
+    assert ATTRIBUTE_REPORT_KEY not in event.evidence.raw_attributes
+
+
+def test_score_card_report_key_without_record_date_is_skipped() -> None:
+    assert _skip(
+        _score_mapping(),
+        _score_view(**{ATTRIBUTE_REPORT_KEY: "card", ATTRIBUTE_RECORD_DATE: None}),
+    ) == (REASON_TIME_UNAVAILABLE)
+
+
+def test_score_invalid_day_key_is_ignored() -> None:
+    """`day:` 后面的日期不合法时，不能拿它当身份。"""
+    event = _event(
+        _score_mapping(), _score_view(**{ATTRIBUTE_REPORT_KEY: "day:not-a-date"})
+    )
+
+    assert event.source.native_id == DAY_KEY
+
+
+def test_score_report_key_basic_iso_format_matches_derived_key() -> None:
+    """基本格式也归一到 `day:YYYY-MM-DD`，与自拼值同身份。"""
+    event = _event(
+        _score_mapping(), _score_view(**{ATTRIBUTE_REPORT_KEY: "day:20261111"})
+    )
+
+    assert event.source.native_id == DAY_KEY
+
+
+def test_score_with_report_key_but_no_record_date_is_skipped() -> None:
+    """观察日必须来自 record_date；report_key 不能替代报告日。"""
+    assert _skip(
+        _score_mapping(),
+        _score_view(**{ATTRIBUTE_REPORT_KEY: DAY_KEY, ATTRIBUTE_RECORD_DATE: None}),
+    ) == (REASON_TIME_UNAVAILABLE)
+
+
+def test_unavailable_shape_score_is_skipped() -> None:
+    """unavailable 时只剩 friendly_name/icon：没有报告日，跳过。"""
+    view = StateView(
+        entity_id=SCORE_ENTITY,
+        state="unavailable",
+        attributes={"friendly_name": "synthetic-score", "icon": "mdi:sleep"},
+        last_changed=datetime(2026, 11, 12, 9, 0, 1, tzinfo=SH),
+        timezone_name="Asia/Shanghai",
+        integration=TEST_INTEGRATION,
+    )
+
+    assert _skip(_score_mapping(), view) == REASON_TIME_UNAVAILABLE
+
+
+def test_non_score_without_record_no_does_not_read_report_key() -> None:
+    view = _view(**{ATTRIBUTE_RECORD_NO: None, ATTRIBUTE_REPORT_KEY: DAY_KEY})
+
+    assert _skip(_mapping(), view) == REASON_NATIVE_ID_MISSING
+
+
+def test_score_with_zero_run_time_is_empty() -> None:
+    assert _skip(_score_mapping(), _score_view(runTime=0)) == REASON_RECORD_EMPTY
+
+
+def test_score_with_positive_run_time_is_kept() -> None:
+    event = _event(_score_mapping(), _score_view(runTime=25320))
+
+    assert event.metric == "sleep.therapy_score"

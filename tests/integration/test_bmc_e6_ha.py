@@ -155,6 +155,58 @@ async def test_vendor_score_does_not_replace_observation(
     assert observation.value == 6.4
 
 
+async def test_score_without_record_no_dedupes_by_report_day(
+    hass: HomeAssistant,
+    setup_entry: Any,
+    set_state: Any,
+    read_events: Any,
+) -> None:
+    """评分没有 record_no：同一天重复上报只入库一条，不同日各自一条，不覆盖观察。"""
+    entry = await setup_entry(
+        [
+            _mapping(AHI_ENTITY, "sleep.apnea_hypopnea_index", "events/h"),
+            _mapping(
+                SCORE_ENTITY,
+                "sleep.therapy_score",
+                "score",
+                provenance_type="derived.vendor",
+                quality_issues=["estimated"],
+            ),
+        ]
+    )
+
+    _set(set_state, SCORE_ENTITY, "90", "score", "day", record_no=None)
+    await hass.async_block_till_done()
+    _set(set_state, SCORE_ENTITY, "95", "score", "day", record_no=None)
+    await hass.async_block_till_done()
+    _set(
+        set_state,
+        SCORE_ENTITY,
+        "91",
+        "score",
+        "card",
+        record_no=None,
+        record_date="2026-11-12",
+    )
+    await hass.async_block_till_done()
+    _set(set_state, AHI_ENTITY, "6.4", "events/h", "ble")
+    await hass.async_block_till_done()
+
+    events = read_events(entry)
+    scores = {
+        event.source.native_id: event
+        for event in events
+        if event.metric == "sleep.therapy_score"
+    }
+    assert set(scores) == {"day:2026-11-11", "day:2026-11-12"}
+    observation = next(
+        event for event in events if event.metric == "sleep.apnea_hypopnea_index"
+    )
+    assert observation.source.native_id == RECORD_NO
+    assert all(event.event_id != observation.event_id for event in scores.values())
+    assert entry.runtime_data.state.duplicates_total == 1
+
+
 async def test_empty_placeholder_record_is_not_stored(
     hass: HomeAssistant,
     setup_entry: Any,

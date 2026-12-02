@@ -34,6 +34,18 @@
 
 ## 5. 未完成（后续变更）
 
-- [ ] 5.1 真机字段校对：在真实 bmc-e6-ha 环境中确认属性名、`record_date` 编码与空记录形态
+- [ ] 5.1 真机字段校对：在真实 bmc-e6-ha 环境中确认属性名、`record_date` 编码与空记录形态（首轮形状校对已完成：治疗实体契约一致，评分无 `record_no` 已按报告日键修复；空夜、通道切换、多设备同号仍未观察）
 - [ ] 5.2 真实设备验收结论按 `docs/device-acceptance.md` 在本机记录，脱敏后转成合成回归向量
 - [ ] 5.3 确认后再决定是否把第 5 期在 `docs/roadmap.md` 标记完成
+
+## 6. 真机校对后修复（评分缺 `record_no`）
+
+- [x] 6.1 评分（仅 `sleep.therapy_score`）无 `record_no` 时按 `report_key` → `day:{record_date}` 取原生 ID；`report_key` 只接受 `day:` + 合法 ISO 日期，`card` / 空白 / 非字符串 / 非法日期一律忽略；非评分仍为 `native_id_missing`
+- [x] 6.2 自拼日键与 `report_key` 完全同形（基本格式也归一），`report_key` 与 `record_date` 不一致时以 `report_key` 为身份且不静默纠正；`report_id` 不读取、不进身份
+- [x] 6.3 评分无报告日（含 unavailable 形状）仍为 `time_unavailable`；`report_key` 不替代观察日；日键派生时 `rawAttributes` 不伪造 `record_no`
+- [x] 6.4 `runTime` 为 0 作为最低优先级空记录信号（`treatTime` → `treat_time_h` → `runTime`）
+- [x] 6.5 单元测试：评分日键身份、同日通道/值折叠、不同日隔离、`T12:00:00`、`record_no` 优先、`report_key` 优先与回退（`card` / 空白 / 非字符串 / `day:not-a-date`）、`card` 回退值不能替代报告日、不一致以 `report_key` 为准、unavailable、非评分不读 `report_key`、`runTime` 空记录
+- [x] 6.6 端到端测试：评分无 `record_no` 重复上报只入库一条，不同日两条，同日 AHI 观察与其共存
+- [x] 6.7 黄金向量 `bmc-therapy-score-day-key` 与 `bmc-therapy-score-day-key-card`（同一 `expected_id`，`rawAttributes` 只有 `record_date` 与 `source`）
+- [x] 6.8 同步文档：`entity-mapping.md` §6、`device-acceptance.md` §6、`roadmap.md` 第 5 期状态、`integration-sdk.md` / `health-event.md` 的缺原生 ID 例外
+- [x] 6.9 第 5 期仍不标记完成；空夜、通道切换、多设备未观察，仍留在 5.1–5.3
