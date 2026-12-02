@@ -100,17 +100,26 @@
 
 ## 4. 指标和组件
 
-指标名描述测的是什么，不包含来源或设备名。首版建议只定义实际映射需要的指标：
+指标名描述测的是什么，不包含来源或设备名。指标只在 `custom_components/openhealthrouter/metrics.py` 的注册表里定义，映射、契约校验和表单都查同一张表：
 
-- `body.weight`；
-- `body.fat_percentage`；
-- `body.bmi`；
-- `blood_pressure`；
-- 后续 BMC 适配需要的睡眠与呼吸指标。
+| 指标 | 规范单位 | 可接受单位 | 类别 | 聚合 | 合理范围 |
+| --- | --- | --- | --- | --- | --- |
+| `body.weight` | `kg` | `kg`、`lb` | body | 瞬时 | 0.5–500 |
+| `body.fat_percentage` | `%` | `%` | body | 瞬时 | 1–75 |
+| `body.bmi` | `kg/m²` | `kg/m²` | body | 瞬时 | 5–100 |
+| `sleep.apnea_hypopnea_index` | `events/h` | `events/h` | sleep | 日汇总 | 0–150 |
+| `sleep.therapy_duration` | `h` | `h`、`min` | sleep | 日汇总 | 0–24 |
+| `sleep.therapy_leak_rate` | `L/min` | `L/min` | sleep | 日汇总 | 0–120 |
+| `sleep.therapy_score` | `score` | `score` | sleep | 日汇总 | 0–100 |
+| `sleep.duration` | `h` | `h`、`min` | sleep | 日汇总 | 0–24 |
+| `activity.steps` | `steps` | `steps` | activity | 日汇总 | 0–200000 |
+| `cardiac.resting_heart_rate` | `bpm` | `bpm` | vitals | 日汇总 | 20–250 |
 
-单位采用明确、可机器处理的代码，并为每个映射维护允许单位和确定性转换。展示名称可以本地化，规范单位不能随 UI 语言变化。
+“聚合”是描述性元数据：`daily` 表示该指标按报告日汇总，日汇总指标的映射必须在来源属性里读取报告日（保存校验要求 `observedAtAttribute`），不允许回退到 HA 状态时间。契约只按合理范围拒绝明显非物理的数值（如 25 万步），不做医学判断，也不据此限制同一天内的多次瞬时测量。
 
-同一次血压测量必须保持为一个事件：
+单位采用明确、可机器处理的代码，并为每个映射维护允许单位和确定性转换。展示名称可以本地化，规范单位不能随 UI 语言变化。新增指标只改注册表并补向量，不改契约核心代码；未注册的指标会被契约拒绝。
+
+同一次血压测量必须保持为一个事件（示例单位尚未注册，血压仍属后续提案）：
 
 ```json
 {

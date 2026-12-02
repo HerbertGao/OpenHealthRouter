@@ -31,6 +31,7 @@ from probatio.schema import Schema
 from .const import DOMAIN
 from .mapping import EntityMapping, validate_mapping
 from .metrics import ISSUE_CODES, list_metrics
+from .subjects import DEFAULT_SUBJECT, registered_subjects, validate_subject_ref
 
 _PROVENANCE_OPTIONS = [
     "observation",
@@ -44,8 +45,15 @@ def _metric_options() -> list[str]:
     return sorted(list_metrics())
 
 
-def _mapping_schema(defaults: dict[str, Any] | None = None) -> Schema:
+def _mapping_schema(
+    defaults: dict[str, Any] | None = None, subjects: list[str] | None = None
+) -> Schema:
     current = defaults or {}
+    registered = list(subjects or [DEFAULT_SUBJECT])
+    default_subject = str(current.get("subject_ref") or registered[0])
+    # 旧配置的 subjectRef 可能未登记：保留为选项，保存时再由校验拒绝。
+    if default_subject not in registered:
+        registered.append(default_subject)
 
     def default(key: str, fallback: Any) -> Any:
         value = current.get(key)
@@ -56,7 +64,9 @@ def _mapping_schema(defaults: dict[str, Any] | None = None) -> Schema:
             Required(
                 "source_entity", default=default("source_entity", "")
             ): EntitySelector(EntitySelectorConfig(multiple=False)),
-            Required("subject_ref", default=default("subject_ref", "")): str,
+            Required("subject_ref", default=default_subject): SelectSelector(
+                SelectSelectorConfig(options=registered)
+            ),
             Required("metric", default=default("metric", "")): SelectSelector(
                 SelectSelectorConfig(
                     options=_metric_options(),
@@ -160,8 +170,12 @@ class OhrOptionsFlow(OptionsFlow):
         # 回到菜单意味着上一次编辑被放弃：复位阶段标记，避免下次直接跳过选择
         self._editing_id = None
         return self.async_show_menu(
-            step_id="init", menu_options=["add", "edit", "delete", "webhook"]
+            step_id="init",
+            menu_options=["add", "edit", "delete", "subjects", "webhook"],
         )
+
+    def _subjects(self) -> list[str]:
+        return registered_subjects(self.config_entry.options)
 
     def _mappings(self) -> list[dict[str, Any]]:
         return list(self.config_entry.options.get("mappings", []))
@@ -182,7 +196,10 @@ class OhrOptionsFlow(OptionsFlow):
         def entity_check(entity_id: str) -> bool:
             return hass.states.get(entity_id) is not None
 
-        return {code: code for code in validate_mapping(mapping, entity_check)}
+        return {
+            code: code
+            for code in validate_mapping(mapping, entity_check, self._subjects())
+        }
 
     async def async_step_add(
         self, user_input: dict[str, Any] | None = None
@@ -206,7 +223,9 @@ class OhrOptionsFlow(OptionsFlow):
                         mappings.append(mapping.model_dump())
                         return await self._store_mappings(mappings)
         return self.async_show_form(
-            step_id="add", data_schema=_mapping_schema(user_input), errors=errors
+            step_id="add",
+            data_schema=_mapping_schema(user_input, self._subjects()),
+            errors=errors,
         )
 
     def _target_schema(self) -> Schema:
@@ -299,7 +318,7 @@ class OhrOptionsFlow(OptionsFlow):
             self._editing_id = selected_id
             return self.async_show_form(
                 step_id="edit",
-                data_schema=_mapping_schema(defaults),
+                data_schema=_mapping_schema(defaults, self._subjects()),
                 description_placeholders={"mapping_id": selected_id},
             )
 
@@ -332,9 +351,64 @@ class OhrOptionsFlow(OptionsFlow):
                     return await self._store_mappings(updated)
         return self.async_show_form(
             step_id="edit",
-            data_schema=_mapping_schema(user_input),
+            data_schema=_mapping_schema(user_input, self._subjects()),
             errors=errors,
             description_placeholders={"mapping_id": original_id},
+        )
+
+    def _subjects_schema(self) -> Schema:
+        current = self._subjects()
+        return Schema(
+            {
+                Optional("subject_ref", default=""): str,
+                Optional("remove", default=[]): SelectSelector(
+                    SelectSelectorConfig(options=current, multiple=True)
+                ),
+            }
+        )
+
+    async def async_step_subjects(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """登记表只存本地内部 ID：新增一个，或移除未被映射引用的项。"""
+        current = self._subjects()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            add = str(user_input.get("subject_ref", "")).strip()
+            remove = [str(item) for item in (user_input.get("remove") or [])]
+            kept = [ref for ref in current if ref not in remove]
+            if not add and not remove:
+                errors["base"] = "nothing_changed"
+            if remove:
+                in_use = {item.get("subject_ref") for item in self._mappings()} & set(
+                    remove
+                )
+                if in_use:
+                    errors["base"] = "subject_in_use"
+            if add:
+                error = validate_subject_ref(add)
+                if error:
+                    # HA 只渲染字段名或 base 键，原因码本身不能当错误键
+                    errors["subject_ref"] = error
+                elif add in kept:
+                    errors["base"] = "subject_exists"
+                else:
+                    kept.append(add)
+            if not errors and not kept:
+                errors["base"] = "subject_required"
+            if not errors:
+                new_options = dict(self.config_entry.options)
+                new_options["subjects"] = kept
+                # 测量者只影响配置校验，不改变订阅，因此无需重载条目
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry, options=new_options
+                )
+                return self.async_create_entry(title="", data=new_options)
+        return self.async_show_form(
+            step_id="subjects",
+            data_schema=self._subjects_schema(),
+            errors=errors,
+            description_placeholders={"subjects": ", ".join(current)},
         )
 
     async def async_step_delete(

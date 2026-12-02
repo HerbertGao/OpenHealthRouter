@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -129,21 +129,33 @@ def _is_self_entity(entity_id: str) -> bool:
 
 
 def validate_mapping(
-    mapping: EntityMapping, entity_check: Callable[[str], bool]
+    mapping: EntityMapping,
+    entity_check: Callable[[str], bool],
+    subjects: Collection[str] | None = None,
 ) -> list[str]:
-    """保存前校验，返回错误键列表（空列表表示通过）。"""
+    """保存前校验，返回错误键列表（空列表表示通过）。
+
+    `subjects` 为登记表时，映射只能引用已登记的测量者。
+    """
     errors: list[str] = []
     if _is_self_entity(mapping.source_entity):
         errors.append("entity_is_self")
     elif not entity_check(mapping.source_entity):
         errors.append("entity_not_found")
 
+    if subjects is not None and mapping.subject_ref not in subjects:
+        errors.append("subject_not_registered")
+
     spec = get_metric(mapping.metric)
     if spec is None:
         errors.append("metric_not_registered")
-    elif mapping.unit not in spec.allowed_units:
-        # 保存校验走字面量：不接受"仅归一后相同"的写法
-        errors.append("unit_not_allowed")
+    else:
+        if mapping.unit not in spec.allowed_units:
+            # 保存校验走字面量：不接受"仅归一后相同"的写法
+            errors.append("unit_not_allowed")
+        if spec.aggregation == "daily" and mapping.observed_at_attribute is None:
+            # 日汇总指标只能取自来源报告日，不允许回退到 HA 状态时间
+            errors.append("observed_date_required")
 
     if mapping.provenance_type not in _PROVENANCE_TYPES:
         errors.append("provenance_not_registered")
@@ -210,6 +222,11 @@ def _parse_observed_time(
     return parsed.astimezone(zone), "second"
 
 
+def _is_daily_metric(metric: str) -> bool:
+    spec = get_metric(metric)
+    return spec is not None and spec.aggregation == "daily"
+
+
 def _resolve_time(
     mapping: EntityMapping, view: StateView, zone: ZoneInfo
 ) -> _ResolvedTime | Skipped:
@@ -223,7 +240,8 @@ def _resolve_time(
                     REASON_TIME_NOT_PARSEABLE, mapping.mapping_id, view.entity_id
                 )
             return _ResolvedTime(parsed[0], parsed[1], from_state=False)
-        if mapping.fallback_time is None:
+        # 日汇总指标：属性为空即跳过，忽略 fallback_time（docs/entity-mapping.md）
+        if mapping.fallback_time is None or _is_daily_metric(mapping.metric):
             return skip
     elif mapping.fallback_time is None:
         return skip

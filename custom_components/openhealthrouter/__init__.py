@@ -15,7 +15,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .async_store import AsyncEventStore
 from .const import DB_DIR, DB_FILENAME, DOMAIN, PLATFORMS
 from .ingestion import RuntimeData, async_subscribe
-from .services import SERVICE_EXPORT_WEBHOOK, async_register_services
+from .services import async_register_services, async_remove_services
 from .views import ExportNdjsonView
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,9 +46,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(ExportNdjsonView())
             domain_data[_VIEW_REGISTERED] = True
         async_register_services(hass)
-        runtime.unsubs.append(
-            lambda: hass.services.async_remove(DOMAIN, SERVICE_EXPORT_WEBHOOK)
-        )
+        runtime.unsubs.append(lambda: async_remove_services(hass))
     except BaseException:
         # 回滚：否则 HA 重试 setup 会再订阅一次，同一变化被处理两遍
         runtime.closed = True

@@ -4,7 +4,19 @@ OpenHealthRouter 是一个本地优先的健康数据路由层。它复用 Home 
 
 它不是一个新的设备接入平台，也不是医疗诊断系统。
 
-> **项目状态：设计阶段。** 当前仓库只有初始文档，尚无可安装的集成、数据库或服务。本文描述的是首版设计，不代表功能已经实现。
+> **项目状态：0.3.0 框架版。** 仓库已包含可安装的 Home Assistant custom integration、SQLite 事件库、实体映射、管理员 NDJSON 导出、确认后的 HMAC Webhook、入站批量写入服务与只读查询服务。指标登记表已覆盖体脂、睡眠治疗（瑞迈特类 AHI、治疗时长、漏气率、云端评分）与日汇总（步数、静息心率、睡眠时长）；真实体脂秤人工验收与发布验收尚未完成（见 [设备验收清单](docs/device-acceptance.md)），因此未标记 MVP。
+
+## 当前能做什么
+
+- 在 Home Assistant 中通过 Config Flow / Options Flow 登记家庭成员（本地 `subjectRef`）并配置实体映射，不要求手写 YAML。
+- 只订阅用户明确选择的实体，把数值、单位、时间、来源和质量信息规范化为 `HealthEvent`。
+- 使用本地 SQLite 幂等写入事件，支持修正链、查询、删除和备份。
+- 由管理员流式下载 NDJSON，或经显式确认后投递到 HTTPS Webhook（HMAC-SHA256 签名）。
+- 由其他集成调用管理员服务 `openhealthrouter.ingest_events`，批量写入已规范化的 `HealthEvent`；失败记录只返回序号与原因码。
+- 由管理员服务 `openhealthrouter.query_events` 只读查询已存事件（测量者、指标、时间范围、条数上限）；它不改存储、不导出、不发网络请求。
+- 默认不进行后台持续外发；失败后保留本地事件，由用户明确重试。
+
+首版从启用映射后开始记录，不把 HA Recorder 历史自动回填为精确健康测量。数据库落点、备份与导出说明见 [隐私与安全](docs/privacy.md)。
 
 ## 为什么基于 Home Assistant
 
@@ -23,15 +35,19 @@ Home Assistant 继续负责设备接入、实体、展示和自动化；OpenHeal
 
 ```mermaid
 flowchart LR
-    A[HA 已有 Integrations] --> B[Entity Adapter]
+    A[HA 已有 Integrations] --> B[HA Entity Adapter]
     B --> C[Entity Mapping]
-    C --> D[HealthEvent 校验与规范化]
-    D --> E[(本地 HealthEventStore)]
-    E --> F[NDJSON 导出]
-    E --> G[用户确认后的 Webhook]
-    E --> H[本地状态与审计]
-    I[Export Policy] --> F
-    I --> G
+    C --> D[IngestConverter]
+    E[其他集成 / 手工导入] --> F[ingest_events 管理员服务]
+    F --> D
+    D --> G[HealthEvent 校验与规范化]
+    G --> H[(本地 HealthEventStore)]
+    H --> I[NDJSON 导出]
+    H --> J[用户确认后的 Webhook]
+    H --> K[接入状态与投递审计]
+    H --> M[query_events 只读查询]
+    L[Export Policy] --> I
+    L --> J
 ```
 
 第一条可验证链路是：
@@ -45,57 +61,60 @@ flowchart LR
   → 用户选择范围并导出 NDJSON 或 Webhook
 ```
 
-体脂秤的体重可以作为设备观察保存；体脂率、BMI 等必须标记为厂商或映射器推算值，不能伪装成直接测量。
+体脂秤的体重作为设备观察保存；体脂率、BMI 等必须标记为厂商或映射器推算值，不能伪装成直接测量。
 
-## 首版范围
+## 首版边界
 
-首版以 **Home Assistant custom integration** 为唯一必需组件：
+首版以 **Home Assistant custom integration** 为唯一必需组件，不拆独立核心服务：
 
-1. 通过 Config Flow 配置映射，不要求用户修改 YAML。
-2. 订阅用户明确选择的 HA 实体，不扫描或接管其他集成。
-3. 将数值、单位、时间、来源和质量信息规范化为 `HealthEvent`。
+1. Config Flow / Options Flow 管理映射、家庭成员和目标，不要求用户修改 YAML。
+2. 只订阅用户明确选择的 HA 实体，不扫描或接管其他集成。
+3. 把数值、单位、时间、来源和质量信息规范化为 `HealthEvent`。
 4. 使用本地 SQLite 保存事件，支持幂等写入、修正链、查询和删除。
 5. 保留 HA Recorder 无法长期表达的原始属性和健康语义。
 6. 支持用户主动触发 NDJSON 文件导出和 Webhook 导出。
-7. 导出前按目标、指标、时间范围和是否包含原始属性进行过滤，并记录不含健康值的审计信息。
-8. 默认不进行后台持续外发；失败后保留本地事件，由用户明确重试。
+7. 导出前按指标、时间范围、质量和是否包含原始属性等策略过滤，并记录不含健康值的审计信息。
+8. 为其他集成提供管理员入站写入服务和转换协议，不开放匿名接口。
 
-首版从启用映射后开始记录，不把 HA Recorder 历史自动回填为精确健康测量。
+## 非目标
 
-## 暂不做
+以下能力不属于当前核心交付，也不作为核心依赖：
 
-- 重新实现小米云、BLE、MQTT 等设备协议；
-- 强制部署独立 Add-on、容器或第二台服务器；
-- 将 HA Recorder 当作唯一健康数据库；
-- 自动诊断、治疗建议或由大模型生成医学阈值；
-- 默认把健康数据发送给云端 AI；
-- 首版内置 MCP、FHIR、完整 REST API、多人权限系统或自动同步规则；
-- 把 `last_changed` 无条件冒充真实测量时间。
+- 不在核心绑定云 OCR，不访问真实医院门户，不承诺国内医院门户自动同步；
+- 不替代 Home Assistant 的设备接入，实时设备面仍走 HA；
+- 医院 PDF/OCR、检验名到 LOINC、专科设备协议留给社区或后续提案；
+- FHIR / MCP 只保留接口边界与文档，不引入运行时 SDK；
+- 不自动诊断、治疗建议或由大模型生成医学阈值；
+- 不默认把健康数据发送给云端 AI，不做后台自动同步；
+- 不为了未来可能的需求预置独立 Add-on、REST 服务、多租户权限或消息队列。
 
-这些能力可以在核心链路验证后按需增加，不属于当前交付承诺。
+这些能力需要独立提案、验收和人工审批，不因出现在文档中而自动获得范围。
 
 ## 与相关项目的关系
 
 - **HealthTracker**：后续作为移动端 Capture / Bridge / Consent Client，负责手工录入、OCR、HealthKit / Health Connect 和用户确认；不要求它直接适配多个 AI 服务。
-- **bmc-e6-ha**：继续作为独立 HA 设备集成，后续通过适配器输出统一事件。`recordNo` 仅作为设备内原生 ID，不能成为全局事件 ID。
+- **bmc-e6-ha**：继续作为独立 HA 设备集成，后续通过 `IngestConverter` 输出统一事件。`recordNo` 仅作为设备内原生 ID，不能成为全局事件 ID。
 - **外部 AI / MCP / FHIR / Webhook**：都是可替换消费者，不直接读取 SQLite 或 HA 内部状态。
 
-## 规划中的仓库结构
-
-以下结构是实现时的方向，不是当前已存在的代码：
+## 仓库结构
 
 ```text
 OpenHealthRouter/
 ├── custom_components/
-│   └── openhealthrouter/   # HA Integration、映射、存储与导出
-├── contracts/            # HealthEvent schema、指标定义和 golden vectors
-├── docs/
-└── addon/                # 仅在未来确有独立部署需求时加入
+│   └── openhealthrouter/   # HA Integration、映射、转换、存储与导出
+├── contracts/              # HealthEvent schema
+├── docs/                   # 架构、映射、隐私、SDK 与验收文档
+├── examples/               # 合成数据的社区集成示例
+├── openspec/               # 规格与变更记录
+├── scripts/                # 契约检查
+└── tests/                  # 单元、集成、存储与契约测试
 ```
+
+`addon/` 只在未来确有独立部署需求时加入，不属于当前范围。
 
 ## 完全 AI 编码
 
-本项目计划完全由 AI 编写实现、测试、迁移和文档。技术栈以 HA 原生 Python、Pydantic、SQLite 和可执行契约为基础，采用 OpenSpec 规格驱动、小任务实现、自动质量门禁和独立 AI Review；人负责需求、高风险变更和发布审批。详见[技术栈与 AI 编码工作流](docs/technology-stack.md)。
+本项目完全由 AI 编写实现、测试、迁移和文档。技术栈以 HA 原生 Python、Pydantic、SQLite 和可执行契约为基础，采用 OpenSpec 规格驱动、小任务实现、自动质量门禁和独立 AI Review；人负责需求、高风险变更和发布审批。详见[技术栈与 AI 编码工作流](docs/technology-stack.md)。
 
 ## 文档
 
@@ -104,7 +123,9 @@ OpenHealthRouter/
 - [分期实施计划](docs/roadmap.md)
 - [HealthEvent 模型](docs/health-event.md)
 - [HA 实体映射](docs/entity-mapping.md)
+- [社区集成 SDK](docs/integration-sdk.md)
 - [隐私与安全](docs/privacy.md)
+- [设备验收清单](docs/device-acceptance.md)
 
 ## 参考资料
 
@@ -118,7 +139,7 @@ OpenHealthRouter/
 
 - Home Assistant Core >= 2026.10.x、Python >= 3.14.2
 - manifest requirements 为 `pydantic>=2.12.2,<3` 区间（覆盖 HA 2026.2.3 与 2026.10.x 两个锁分叉），随 HA 内置 pydantic 升级自动兼容；hassfest 按最新 HA 约束校验
-- 更低 HA 版本未验证：uv.lock 存在 HA/pydantic 双版本分叉（见 openspec/changes/health-event-contract/design.md D8），使用其他版本前需独立变更评估。
+- 更低 HA 版本未验证：uv.lock 存在 HA/pydantic 双版本分叉（见 archived health-event-contract design D8），使用其他版本前需独立变更评估。
 
 ## 免责声明
 

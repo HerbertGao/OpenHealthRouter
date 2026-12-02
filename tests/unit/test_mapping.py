@@ -306,3 +306,135 @@ def test_mapping_rejects_unknown_fields() -> None:
                 "surprise": 1,
             }
         )
+
+
+def test_mapping_subject_must_be_registered() -> None:
+    mapping = _mapping(subject_ref="subject_local_2")
+    check = lambda entity: entity == "sensor.synthetic_scale_weight"  # noqa: E731
+    assert validate_mapping(mapping, check, ["subject_local_1"]) == [
+        "subject_not_registered"
+    ]
+    assert (
+        validate_mapping(mapping, check, ["subject_local_1", "subject_local_2"]) == []
+    )
+
+
+# ---------- 日汇总指标：瑞迈特睡眠治疗与 Apple Health ----------
+
+
+def _daily_mapping(**overrides: Any) -> EntityMapping:
+    payload: dict[str, Any] = {
+        "mapping_id": "sensor.synthetic_sleep_therapy_ahi::sleep.apnea_hypopnea_index",
+        "source_entity": "sensor.synthetic_sleep_therapy_ahi",
+        "subject_ref": "subject_local_1",
+        "metric": "sleep.apnea_hypopnea_index",
+        "unit": "events/h",
+        "observed_at_attribute": "record_date",
+    }
+    payload.update(overrides)
+    return EntityMapping.model_validate(payload)
+
+
+def _daily_view(**overrides: Any) -> StateView:
+    payload: dict[str, Any] = {
+        "entity_id": "sensor.synthetic_sleep_therapy_ahi",
+        "state": "6.4",
+        "attributes": {"record_date": "2026-11-11"},
+        # last_changed 晚于报告日：证明映射不用它当观察时间
+        "last_changed": datetime(2026, 11, 12, 9, 0, tzinfo=SH),
+        "timezone_name": TZ_NAME,
+        "integration": "synthetic_sleep_therapy",
+    }
+    payload.update(overrides)
+    return StateView(**payload)
+
+
+def test_daily_metric_ignores_fallback_when_attribute_missing() -> None:
+    mapping = _daily_mapping(fallback_time="state.last_changed")
+    assert _reason(mapping, _daily_view(attributes={})) == REASON_TIME_UNAVAILABLE
+
+
+def test_sleep_report_date_becomes_day_precision() -> None:
+    event = _event(_daily_mapping(), _daily_view())
+    assert event.observed_at.start == date(2026, 11, 11)
+    assert event.observed_at.precision == "day"
+    assert "observed_time_from_ha_state" not in event.quality.issues
+    assert event.metric == "sleep.apnea_hypopnea_index"
+    assert event.unit == "events/h"
+
+
+def test_sleep_cloud_score_stays_vendor_derived() -> None:
+    mapping = _daily_mapping(
+        mapping_id="sensor.synthetic_sleep_therapy_score::sleep.therapy_score",
+        source_entity="sensor.synthetic_sleep_therapy_score",
+        metric="sleep.therapy_score",
+        unit="score",
+        provenance_type="derived.vendor",
+        quality_issues=["estimated"],
+    )
+    view = _daily_view(
+        entity_id="sensor.synthetic_sleep_therapy_score",
+        state="88",
+        attributes={"record_date": "2026-11-11"},
+    )
+    event = _event(mapping, view)
+    assert event.provenance.type == "derived.vendor"
+    assert "estimated" in event.quality.issues
+    assert event.value == 88.0
+
+
+def test_sleep_therapy_duration_minutes_are_converted() -> None:
+    mapping = _daily_mapping(
+        mapping_id="sensor.synthetic_sleep_therapy_usage::sleep.therapy_duration",
+        source_entity="sensor.synthetic_sleep_therapy_usage",
+        metric="sleep.therapy_duration",
+        unit="min",
+    )
+    view = _daily_view(
+        entity_id="sensor.synthetic_sleep_therapy_usage",
+        state="437",
+        attributes={"record_date": "2026-11-11", "unit_of_measurement": "min"},
+    )
+    event = _event(mapping, view)
+    assert event.unit == "h"
+    assert event.value == pytest.approx(437.0 / 60.0, abs=1e-9)
+    assert "unit_converted" in event.quality.issues
+
+
+def test_daily_metric_without_observation_attribute_is_rejected() -> None:
+    fallback = _daily_mapping(
+        observed_at_attribute=None, fallback_time="state.last_changed"
+    )
+    assert "observed_date_required" in _errors(fallback)
+    known = {"sensor.synthetic_sleep_therapy_ahi"}
+    assert _errors(_daily_mapping(), known) == []
+
+
+def test_apple_daily_summary_mapping() -> None:
+    mapping = _daily_mapping(
+        mapping_id="sensor.synthetic_phone_steps::activity.steps",
+        source_entity="sensor.synthetic_phone_steps",
+        metric="activity.steps",
+        unit="steps",
+        observed_at_attribute="measured_at",
+    )
+    view = _daily_view(
+        entity_id="sensor.synthetic_phone_steps",
+        state="8421",
+        attributes={"measured_at": "2026-11-12", "unit_of_measurement": "steps"},
+    )
+    event = _event(mapping, view)
+    assert event.observed_at.start == date(2026, 11, 12)
+    assert event.observed_at.precision == "day"
+    assert event.value == 8421.0
+    assert event.unit == "steps"
+
+
+def test_out_of_range_value_is_reported_as_event_invalid() -> None:
+    view = _daily_view(state="250000", attributes={"record_date": "2026-11-11"})
+    mapping = _daily_mapping(
+        metric="activity.steps",
+        unit="steps",
+        source_entity="sensor.synthetic_sleep_therapy_ahi",
+    )
+    assert _reason(mapping, view) == REASON_EVENT_INVALID

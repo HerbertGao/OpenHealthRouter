@@ -1,6 +1,6 @@
 # 技术栈与 AI 编码工作流
 
-本文把首版架构落实为具体技术选型。当前仍是设计文档，不代表下列文件、命令或 CI 已经存在。
+本文把首版架构落实为具体技术选型。文中结构、命令与 CI 已在 0.3.0 仓库中存在；尚未实现的候选能力会在对应小节标明。
 
 ## 1. 结论
 
@@ -177,25 +177,33 @@ OpenHealthRouter/
 ├── custom_components/openhealthrouter/
 │   ├── manifest.json
 │   ├── __init__.py              # HA 生命周期与 runtime_data
-│   ├── config_flow.py
+│   ├── config_flow.py           # 映射、测量者与目标配置
+│   ├── subjects.py              # 本地 subjectRef 登记与校验
 │   ├── models.py                # Pydantic 契约编写来源
+│   ├── metrics.py               # 指标、质量代码与单位转换
 │   ├── mapping.py               # 纯函数实体映射与规范化
+│   ├── converters.py            # 外部记录 -> HealthEvent 协议
+│   ├── ingestion.py             # 实体订阅与接入状态
 │   ├── store.py                 # 参数化 SQL、事务与查询
+│   ├── async_store.py           # 异步门面与线程卸载
 │   ├── migrations.py            # user_version 迁移
-│   ├── export.py                # 统一过滤、NDJSON 与投递协调
+│   ├── export.py                # 统一过滤、NDJSON 与投递策略
 │   ├── webhook.py               # HMAC 与共享 aiohttp session
-│   ├── view.py                  # 认证管理员 NDJSON 下载
+│   ├── views.py                 # 认证管理员 NDJSON 下载
+│   ├── services.py              # 导出与入站写入服务
 │   ├── sensor.py                # 少量状态投影
+│   ├── services.yaml            # 服务字段说明
 │   └── strings.json
 ├── contracts/
-│   ├── health-event.v1.schema.json # 生成，不手改
-│   ├── metrics/                 # 指标、单位和转换规则
-│   └── vectors/                 # 跨任务复用的合法/非法样例
+│   └── health-event.v1.schema.json # 生成，不手改
+├── docs/                        # 架构、映射、SDK、隐私与验收
+├── examples/                    # 合成数据的社区转换器样板
 ├── tests/
 │   ├── unit/
 │   ├── contract/
 │   ├── storage/
-│   └── integration/
+│   ├── integration/
+│   └── fixtures/synthetic/vectors/ # 脱敏 golden vectors
 ├── openspec/
 │   ├── specs/                   # 已接受能力的 truth source
 │   └── changes/                 # 提案、delta spec、tasks

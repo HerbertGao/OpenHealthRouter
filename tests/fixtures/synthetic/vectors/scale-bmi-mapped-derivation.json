@@ -1,0 +1,46 @@
+{
+  "expect": "accept",
+  "expected_id": "evt_263da2f6626fdc6f68a72d778739b9ca2b474c3fa23e8b1cc23170e475fb6fa6",
+  "expected_issues": [
+    "estimated",
+    "missing_context"
+  ],
+  "input": {
+    "context": {},
+    "deviceRef": "device_local_1",
+    "evidence": {
+      "rawAttributes": {}
+    },
+    "metric": "body.bmi",
+    "observedAt": {
+      "precision": "second",
+      "start": "2026-11-12T08:00:00+08:00",
+      "timezone": "Asia/Shanghai"
+    },
+    "provenance": {
+      "capturedBy": "device",
+      "converter": "entity-mapper@1",
+      "type": "derived.openhealthrouter"
+    },
+    "quality": {
+      "confirmation": "unconfirmed",
+      "issues": [
+        "estimated",
+        "missing_context"
+      ],
+      "status": "valid"
+    },
+    "recordedAt": "2026-11-12T08:00:01+08:00",
+    "schemaVersion": "1.0",
+    "source": {
+      "entityId": "sensor.synthetic_scale_weight",
+      "integration": "synthetic_scale",
+      "kind": "ha_entity",
+      "nativeId": "synthetic-measurement-1002"
+    },
+    "subjectRef": "subject_local_1",
+    "unit": "kg/m²",
+    "value": 23.4
+  },
+  "name": "scale-bmi-mapped-derivation"
+}

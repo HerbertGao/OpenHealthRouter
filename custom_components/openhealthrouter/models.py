@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from . import identity
-from .metrics import ISSUE_CODES, convert_unit, get_metric
+from .metrics import ISSUE_CODES, convert_unit, get_metric, value_in_range
 
 SCHEMA_VERSION = "1.0"
 
@@ -211,21 +211,33 @@ class HealthEvent(_ContractModel):
             raise ValueError(
                 f"单位 {unit} 不在 {spec.metric} 允许集合 {sorted(spec.allowed_units)}"
             )
-        if unit == spec.canonical_unit:
+        if unit != spec.canonical_unit:
+            converted = convert_unit(value, unit, spec.canonical_unit, spec.metric)
+            if converted is None:
+                raise ValueError(
+                    f"{spec.metric} 不支持单位转换 {unit} -> {spec.canonical_unit}"
+                )
+            if component is not None:
+                component.value = converted
+                component.unit = spec.canonical_unit
+            else:
+                self.value = converted
+                self.unit = spec.canonical_unit
+            if "unit_converted" not in self.quality.issues:
+                self.quality.issues.append("unit_converted")
+        self._require_in_range(spec, component)
+
+    def _require_in_range(self, spec: Any, component: Any) -> None:
+        """值域只按 canonical 单位判定；消息不含健康值本身。"""
+        value = component.value if component is not None else self.value
+        if value is None:  # 结构校验已保证，防御性收窄
+            raise ValueError(f"{spec.metric} 缺少 value")
+        if value_in_range(spec, value):
             return
-        converted = convert_unit(value, unit, spec.canonical_unit, spec.metric)
-        if converted is None:
-            raise ValueError(
-                f"{spec.metric} 不支持单位转换 {unit} -> {spec.canonical_unit}"
-            )
-        if component is not None:
-            component.value = converted
-            component.unit = spec.canonical_unit
-        else:
-            self.value = converted
-            self.unit = spec.canonical_unit
-        if "unit_converted" not in self.quality.issues:
-            self.quality.issues.append("unit_converted")
+        low, high = spec.value_range
+        raise ValueError(
+            f"{spec.metric} 超出取值范围 [{low}, {high}] {spec.canonical_unit}"
+        )
 
     @model_validator(mode="after")
     def _assign_event_id(self) -> HealthEvent:

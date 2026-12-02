@@ -72,3 +72,75 @@ def test_convert_unsupported_returns_none(
     metric: str, from_unit: str, to_unit: str
 ) -> None:
     assert convert_unit(72.4, from_unit, to_unit, metric) is None
+
+
+# ---------- 注册表元数据（类别 / 聚合语义 / 值域） ----------
+
+
+def test_every_spec_is_self_consistent() -> None:
+    from custom_components.openhealthrouter.metrics import CATEGORIES, list_metrics
+
+    for name, spec in list_metrics().items():
+        assert spec.metric == name
+        assert spec.canonical_unit in spec.allowed_units
+        assert spec.category in CATEGORIES
+        assert spec.aggregation in ("instant", "daily")
+        low, high = spec.value_range
+        assert low < high
+
+
+def test_daily_and_instant_metrics_are_registered() -> None:
+    from custom_components.openhealthrouter.metrics import list_metrics
+
+    specs = list_metrics()
+    assert specs["body.weight"].aggregation == "instant"
+    for metric in (
+        "sleep.apnea_hypopnea_index",
+        "sleep.therapy_duration",
+        "sleep.therapy_leak_rate",
+        "sleep.therapy_score",
+        "sleep.duration",
+        "activity.steps",
+        "cardiac.resting_heart_rate",
+    ):
+        assert specs[metric].aggregation == "daily"
+
+
+@pytest.mark.parametrize(
+    ("metric", "canonical", "category"),
+    [
+        ("sleep.apnea_hypopnea_index", "events/h", "sleep"),
+        ("sleep.therapy_duration", "h", "sleep"),
+        ("sleep.therapy_leak_rate", "L/min", "sleep"),
+        ("sleep.therapy_score", "score", "sleep"),
+        ("sleep.duration", "h", "sleep"),
+        ("activity.steps", "steps", "activity"),
+        ("cardiac.resting_heart_rate", "bpm", "vitals"),
+    ],
+)
+def test_new_metric_registry_rows(metric: str, canonical: str, category: str) -> None:
+    spec = get_metric(metric)
+    assert spec is not None
+    assert spec.canonical_unit == canonical
+    assert spec.category == category
+
+
+def test_minutes_convert_to_hours() -> None:
+    for metric in ("sleep.therapy_duration", "sleep.duration"):
+        hours = convert_unit(437.0, "min", "h", metric)
+        assert hours is not None
+        assert hours == pytest.approx(437.0 / 60.0, abs=1e-9)
+        back = convert_unit(hours, "h", "min", metric)
+        assert back is not None
+        assert back == pytest.approx(437.0, abs=1e-9)
+
+
+def test_value_range_is_looked_up_by_canonical_unit() -> None:
+    from custom_components.openhealthrouter.metrics import value_in_range
+
+    steps = get_metric("activity.steps")
+    assert steps is not None
+    assert value_in_range(steps, 8421.0)
+    assert value_in_range(steps, 0.0)
+    assert not value_in_range(steps, -1.0)
+    assert not value_in_range(steps, 250000.0)

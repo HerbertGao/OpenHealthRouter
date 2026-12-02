@@ -1,0 +1,40 @@
+{
+  "name": "bmc-apnea-index-day",
+  "input": {
+    "schemaVersion": "1.0",
+    "subjectRef": "subject_local_1",
+    "observedAt": {
+      "start": "2026-11-11",
+      "precision": "day",
+      "timezone": "Asia/Shanghai"
+    },
+    "recordedAt": "2026-11-12T09:00:01+08:00",
+    "deviceRef": "device_local_1",
+    "provenance": {
+      "type": "observation",
+      "capturedBy": "device",
+      "converter": "entity-mapper@1"
+    },
+    "quality": {
+      "status": "valid",
+      "confirmation": "unconfirmed",
+      "issues": []
+    },
+    "context": {},
+    "evidence": {
+      "rawAttributes": {}
+    },
+    "metric": "sleep.apnea_hypopnea_index",
+    "value": 6.4,
+    "unit": "events/h",
+    "source": {
+      "kind": "ha_entity",
+      "integration": "synthetic_sleep_therapy",
+      "entityId": "sensor.synthetic_sleep_therapy_ahi",
+      "nativeId": "synthetic-record-0001"
+    }
+  },
+  "expect": "accept",
+  "expected_id": "evt_b6f12106ba14c4be4b22a3532d32e31ccaede40a3bce727d020953db04539e2b",
+  "expected_issues": []
+}

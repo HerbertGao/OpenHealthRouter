@@ -105,4 +105,16 @@ AI 是可选消费者，不是数据库管理员。未来提供 MCP 或 AI 查�
 
 **回滚**：卸载集成后 `user_version` 仍停在 2，`deliveries` 表留在库中；回滚到旧版本前应确认 `events` 表完好，重新安装时迁移使用 `IF NOT EXISTS`，不会因表已存在而失败。
 
+## 10. 入站批量写入（管理员服务）
+
+`openhealthrouter.ingest_events` 只写入本地事件库，不产生外部网络请求。服务仅管理员可调用，单次 1–200 条；每条记录先经 `HealthEvent` 契约校验，再由同一 SQLite 存储幂等写入。
+
+响应只包含 `received`、`created`、`duplicates` 与被拒记录的 `index`/`reason`，不回传事件值、主体、URL 或密钥。日志同样只记计数与原因码。调用方不要把完整请求体写入自己的日志；HA 核心在服务参数校验失败时可能以 DEBUG 级别记录原始服务数据，生产环境避免对 `homeassistant.core` 开启调试日志。
+
+## 11. 只读查询（管理员服务）
+
+`openhealthrouter.query_events` 只读本地事件库：按 `subject_ref`、`metric` 集合、`since`/`until` 与 `limit` 返回已存事件。它不写存储、不产生导入或导出、不触发网络请求，服务仅管理员可调用且必须接收响应。
+
+单次上限 200 条（默认 50），未知指标与缺少时区的时间会被拒绝。响应是完整的 camelCase `HealthEvent` 本体，包含测量者引用、设备引用与原始属性：它面向本地管理员，不能直接转发给外部服务；对外输出仍应走 §2 的导出层级开关。
+
 OpenHealthRouter 不提供医疗诊断；隐私控制也不能替代设备、HA 主机、备份介质和目标服务的整体安全管理。

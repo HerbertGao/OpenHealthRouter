@@ -4,7 +4,7 @@
 
 ## 项目一句话
 
-OpenHealthRouter：本地优先的健康数据路由层，Home Assistant custom integration 形态。设计阶段文档见 `docs/`（架构、HealthEvent、实体映射、隐私、技术栈、分期）。
+OpenHealthRouter：本地优先的健康数据路由层，Home Assistant custom integration 形态。需求与架构见 `docs/`（架构、HealthEvent、实体映射、隐私、技术栈、分期）与 `openspec/`，本文件不复制其内容，只给指针、命令与禁区。
 
 ## 统一命令
 

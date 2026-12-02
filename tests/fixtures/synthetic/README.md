@@ -16,6 +16,8 @@
 | 测量者引用 | `subject_local_1` / `subject_local_2` |
 | 设备引用 | `device_local_1` |
 | 来源实体 | `sensor.synthetic_scale_weight` |
+| 睡眠治疗实体 | `sensor.synthetic_sleep_therapy_ahi` / `..._usage` / `..._score`，报告日属性 `record_date` = `2026-11-11` |
+| 日汇总实体 | `sensor.synthetic_phone_steps`（8421 `steps`）、`..._resting_heart_rate`（58 `bpm`）、`..._sleep_duration`（7.5 `h`） |
 
 ## 数据类别覆盖
 

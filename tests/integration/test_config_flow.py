@@ -163,3 +163,72 @@ async def test_edit_that_changes_metric_removes_old_mapping(
     assert mappings[0]["metric"] == "body.bmi"
     assert mappings[0]["mapping_id"] != original_id
     assert entry.runtime_data.listeners == 1
+
+
+async def _start_step(hass: HomeAssistant, entry: Any, step: str) -> ConfigFlowResult:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result.get("type") is FlowResultType.MENU
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": step}
+    )
+
+
+async def test_subject_can_be_added_and_removed(
+    hass: HomeAssistant, setup_entry: Any
+) -> None:
+    entry = await setup_entry([])
+    form = await _start_step(hass, entry, "subjects")
+    assert form.get("type") is FlowResultType.FORM
+
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], user_input={"subject_ref": "subject_local_2"}
+    )
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
+    assert entry.options["subjects"] == ["subject_local_1", "subject_local_2"]
+
+    form = await _start_step(hass, entry, "subjects")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], user_input={"remove": ["subject_local_2"]}
+    )
+    assert result.get("type") is FlowResultType.CREATE_ENTRY
+    assert entry.options["subjects"] == ["subject_local_1"]
+
+
+async def test_subject_rejects_non_local_ids(
+    hass: HomeAssistant, setup_entry: Any
+) -> None:
+    entry = await setup_entry([])
+    cases = [
+        ("张三", "subject_invalid"),
+        ("00000000000", "subject_looks_personal"),
+        ("subject_local_1", "subject_exists"),
+    ]
+    for value, expected in cases:
+        form = await _start_step(hass, entry, "subjects")
+        result = await hass.config_entries.options.async_configure(
+            form["flow_id"], user_input={"subject_ref": value}
+        )
+        assert result.get("type") is FlowResultType.FORM
+        # HA 只渲染字段名与 base 键：校验错误必须挂在 subject_ref 上
+        key = "subject_ref" if expected != "subject_exists" else "base"
+        assert result.get("errors") == {key: expected}
+
+    form = await _start_step(hass, entry, "subjects")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], user_input={"remove": ["subject_local_1"]}
+    )
+    assert result.get("type") is FlowResultType.FORM
+    assert result.get("errors") == {"base": "subject_required"}
+
+
+async def test_subject_in_use_cannot_be_removed(
+    hass: HomeAssistant, setup_entry: Any, mapping_factory: Any
+) -> None:
+    entry = await setup_entry([mapping_factory()])
+    form = await _start_step(hass, entry, "subjects")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], user_input={"remove": ["subject_local_1"]}
+    )
+    assert result.get("type") is FlowResultType.FORM
+    assert result.get("errors") == {"base": "subject_in_use"}
+    assert "subjects" not in entry.options
