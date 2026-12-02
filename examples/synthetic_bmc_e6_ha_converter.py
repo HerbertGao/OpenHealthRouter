@@ -74,6 +74,7 @@ SCORE_MAPPING = EntityMapping(
     adapter="bmc-e6-ha",
     device_ref="device_local_1",
     provenance_type="derived.vendor",
+    quality_issues=["estimated"],
 )
 
 

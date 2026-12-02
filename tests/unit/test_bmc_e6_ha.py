@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -531,3 +535,22 @@ def test_therapy_ble_to_cloud_same_record_no_one_event() -> None:
     assert ble.source.native_id == cloud.source.native_id == "synthetic-record-0001"
     assert score.source.native_id == DAY_KEY
     assert score.event_id != ble.event_id
+
+
+def test_synthetic_bmc_e6_ha_converter_example_runs() -> None:
+    """示例脚本须能完整运行，且评分两种形态同日 eventId 相同。"""
+    repo = Path(__file__).resolve().parents[2]
+    script = repo / "examples" / "synthetic_bmc_e6_ha_converter.py"
+    completed = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    rows = json.loads(completed.stdout)
+    scores = [row for row in rows if row.get("metric") == "sleep.therapy_score"]
+    assert len(scores) == 2
+    assert scores[0]["eventId"] == scores[1]["eventId"]
+    assert scores[0]["nativeId"] == scores[1]["nativeId"] == DAY_KEY
