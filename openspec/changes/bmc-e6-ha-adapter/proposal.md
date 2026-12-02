@@ -12,7 +12,7 @@
 - 实体映射新增可选 `adapter` 选择器（默认 `entity-mapper`，兼容既有映射），把 bmc 映射路由到该适配器。
 - `record_no` → `source.nativeId`；`source.integration` 固定为 `bmc-e6-ha`，通道 `ble` / `cloud` / `mini_ble` 只进 `context.channel` 与 `evidence.rawAttributes`。
 - `record_date` → 观察日，`precision: day`；日期被编码成 `T12:00:00` 时也只看日期。
-- 跳过规则：缺 `record_no`、缺 `record_date`、日汇总值为 0 的空占位记录，各自有明确原因码；不退回内容散列、不补虚构时刻。
+- 跳过规则：缺 `record_no`、缺 `record_date`、无治疗时长的空占位记录，各自有明确原因码；不退回内容散列、不补虚构时刻。AHI 等为 0 的有效读数仍入库。
 - 新增合成黄金向量、适配器单元测试、端到端入站测试与合成示例脚本。
 - 更新实体映射、集成 SDK、健康事件、设备验收与路线图文档。
 

@@ -51,12 +51,17 @@ bmc-e6-ha 适配器 MUST 把 `record_date` 作为观察日写入 `observedAt`，
 
 ### Requirement: 空占位记录不写入
 
-bmc-e6-ha 会产出日期边界或次日占位记录，没有有效治疗数据。适配器 MUST 跳过日汇总值为 0 的记录，原因码为 `record_empty`，MUST NOT 把它当作真实读数写入。
+bmc-e6-ha 会产出日期边界或次日占位记录，没有有效治疗数据。适配器 MUST 按“无治疗时长”跳过这类记录（属性中的 `treatTime` / `treat_time_h` 为 0，或本条指标是治疗时长且值为 0），原因码为 `record_empty`，MUST NOT 把它当作真实读数写入。AHI、漏气率、评分等为 0 仍可能是有效读数，MUST 入库。
 
 #### Scenario: 空记录被跳过
 
-- **WHEN** 日汇总指标（如 `sleep.therapy_duration`）的上报值为 0
+- **WHEN** 治疗时长上报值为 0，或实体属性中的 `treatTime` / `treat_time_h` 为 0
 - **THEN** 本地库不新增行，接入状态记录原因码 `record_empty`
+
+#### Scenario: 真实的 0 AHI 夜晚入库
+
+- **WHEN** AHI 上报值为 0，且没有治疗时长为 0 的信号
+- **THEN** 事件被写入，值为 0，`precision` 为 `day`
 
 #### Scenario: 占位编码的日期不制造事件
 

@@ -159,8 +159,8 @@ def test_duration_minutes_are_converted_per_contract() -> None:
 
 
 @pytest.mark.parametrize("state", ["0", "0.0"])
-def test_empty_placeholder_record_is_skipped(state: str) -> None:
-    """日汇总值为 0 = 这一晚没有治疗数据（日期边界或次日占位记录）。"""
+def test_zero_therapy_duration_is_skipped_as_empty_placeholder(state: str) -> None:
+    """治疗时长为 0 才视为无治疗数据（日期边界或次日占位记录）。"""
     mapping = _mapping(
         mapping_id=f"{ENTITY}::sleep.therapy_duration",
         metric="sleep.therapy_duration",
@@ -169,6 +169,20 @@ def test_empty_placeholder_record_is_skipped(state: str) -> None:
     view = _view(state, unit_of_measurement="h")
 
     assert _skip(mapping, view) == REASON_RECORD_EMPTY
+
+
+def test_zero_ahi_night_is_kept() -> None:
+    """真实的 0 AHI 夜晚必须入库，不能和空占位记录混为一谈。"""
+    event = _event(_mapping(), _view("0"))
+
+    assert event.metric == "sleep.apnea_hypopnea_index"
+    assert event.value == 0
+    assert event.observed_at.precision == "day"
+
+
+def test_zero_ahi_with_zero_treat_time_is_skipped() -> None:
+    """属性里带了 treatTime=0 时，任何指标都按空占位记录跳过。"""
+    assert _skip(_mapping(), _view("0", treatTime=0)) == REASON_RECORD_EMPTY
 
 
 @pytest.mark.parametrize("value", [None, "", "  "])

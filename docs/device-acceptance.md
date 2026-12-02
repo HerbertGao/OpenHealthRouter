@@ -50,7 +50,7 @@
 - 两个不同 `deviceRef` 的相同 `record_no` 各自保留。
 - 只有 `record_date` 时保持 `precision: day`；`T12:00:00` 编码只取日期。
 - 云端评分是 `derived.vendor` + `estimated`，AHI / 时长 / 漏气率仍是 `observation`，评分不覆盖观察。
-- 缺 `record_no`、缺 `record_date`、日汇总值为 0 的空占位记录被跳过，原因码分别是 `native_id_missing`、`time_unavailable`、`record_empty`。
+- 缺 `record_no`、缺 `record_date`、无治疗时长的空占位记录被跳过，原因码分别是 `native_id_missing`、`time_unavailable`、`record_empty`。真实的 0 AHI 夜晚仍入库。
 
 ### 真机项（未开始）
 

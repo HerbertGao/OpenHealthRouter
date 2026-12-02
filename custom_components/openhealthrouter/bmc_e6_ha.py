@@ -35,7 +35,6 @@ from .mapping import (
     StateView,
     map_state_to_event,
 )
-from .metrics import get_metric
 from .models import HealthEvent
 
 INTEGRATION = "bmc-e6-ha"
@@ -105,7 +104,7 @@ class BmcE6HaConverter:
         )
         if isinstance(converted, Skipped):
             return ConversionSkip(converted.reason)
-        if _is_empty_record(converted):
+        if _is_empty_record(converted, attributes):
             return ConversionSkip(REASON_RECORD_EMPTY)
         return self._annotate(converted, attributes, record_no, report_day)
 
@@ -162,9 +161,34 @@ class BmcE6HaConverter:
             return ConversionSkip(REASON_EVENT_INVALID)
 
 
-def _is_empty_record(event: HealthEvent) -> bool:
-    """日汇总值为 0 = 这一晚没有治疗数据（bmc-e6-ha 的日期边界/次日占位记录）。"""
-    spec = get_metric(event.metric)
-    if spec is None or spec.aggregation != "daily":
-        return False
-    return event.value == 0
+def _therapy_seconds(attributes: dict[str, Any]) -> float | None:
+    """若实体属性带了治疗时长信号，换算成秒；0 表示这一晚没有治疗数据。"""
+    raw = attributes.get("treatTime")
+    if raw is not None and raw != "":
+        try:
+            return float(raw)
+        except TypeError, ValueError:
+            return None
+    hours = attributes.get("treat_time_h")
+    if hours is not None and hours != "":
+        try:
+            return float(hours) * 3600.0
+        except TypeError, ValueError:
+            return None
+    return None
+
+
+def _is_empty_record(event: HealthEvent, attributes: dict[str, Any]) -> bool:
+    """空占位记录 = 无治疗时长，而不是“指标恰好为 0”。
+
+    bmc-e6-ha 在采集侧会跳过 treatTime 为 0 的次日空记录，以免和真实的
+    0 AHI 夜晚无法区分。适配器沿用同一信号：有 treatTime / treat_time_h
+    时只看它是否为 0；否则仅当本条就是治疗时长且值为 0 时跳过。
+    AHI、漏气率、评分等为 0 仍可能是有效读数，不得一律丢弃。
+    """
+    treat = _therapy_seconds(attributes)
+    if treat is not None:
+        return treat == 0
+    if event.metric == "sleep.therapy_duration":
+        return event.value == 0
+    return False
