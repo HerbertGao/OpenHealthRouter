@@ -28,7 +28,7 @@
 | 文件下载 | 经 HA 认证的管理员 `HomeAssistantView` | 流式 NDJSON 下载 | 不写 `www`，不留临时明文导出 |
 | 日志 | Python `logging` + HA 日志 | 结构化错误类别和关联 ID | 不记录健康值、密钥或完整载荷 |
 | 包与环境 | `uv`、`pyproject.toml`、`uv.lock` | 开发环境、锁定开发依赖 | 不发布 PyPI 包；HA 负责运行集成 |
-| 代码质量 | Ruff、Pyright | 格式化、Lint、静态类型检查 | 不重复引入 Black/isort/Flake8/mypy |
+| 代码质量 | Ruff、Pyright、ty（并行） | 格式化、Lint、静态类型检查；ty 与 Pyright 并行、不替代 | 不重复引入 Black/isort/Flake8/mypy |
 | 测试 | pytest、pytest-homeassistant-custom-component | 单元、契约、SQLite 和 HA 集成测试 | 使用合成健康数据 |
 | 规格工作流 | OpenSpec + `AGENTS.md` | AI 可检索的需求、任务、边界和验收 | 不另建复杂项目管理服务 |
 | CI | GitHub Actions | 干净环境门禁、契约检查、hassfest | AI 生成 diff 不能替代 CI 结果 |
@@ -242,7 +242,7 @@ OpenHealthRouter/
 “AI 写完”只表示生成了 diff。“完成”必须同时满足：
 
 - 对应 OpenSpec 验收场景有执行证据；
-- Ruff、Pyright、pytest、契约检查和 hassfest 全部通过；
+- Ruff、Pyright、ty、pytest、契约检查和 hassfest 全部通过；
 - 关键存储故障、权限和导出边界有测试，而非只测 happy path；
 - 独立 Review 无阻断项；
 - CI 验证的是同一个提交；
@@ -261,7 +261,7 @@ OpenHealthRouter/
 | 导出 | 同一过滤结果、NDJSON 分帧、TLS/超时、签名重放、失败不丢本地事件 | aiohttp 本地测试服务 |
 | 纵向验收 | 合成体脂秤状态 → 事件 → 查询 → NDJSON/Webhook | HA 测试夹具 |
 
-CI 顺序为：Ruff format check → Ruff lint → Pyright → 契约生成/向量检查 → pytest → hassfest。测试不使用真实个人健康数据，不访问真实外部 Webhook，也不以覆盖率数字替代关键风险场景。
+CI 顺序为：`check` 作业内 Ruff format check → Ruff lint → Pyright → 契约生成/向量检查 → pytest；另起并行 `ty` 作业运行 Astral ty（与 Pyright 同范围，不替代 Pyright）→ hassfest。测试不使用真实个人健康数据，不访问真实外部 Webhook，也不以覆盖率数字替代关键风险场景。
 
 ## 10. 明确拒绝的首版依赖
 
