@@ -15,7 +15,7 @@ dev = [
     "pytest-homeassistant-custom-component>=0.13",
     "pytest>=8",
     "ruff>=0.8",
-    "ty==1.0.0",
+    "ty==1.1.0",
 ]
 
 [tool.ruff]
