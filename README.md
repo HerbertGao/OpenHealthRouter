@@ -112,6 +112,21 @@ OpenHealthRouter/
 
 `addon/` 只在未来确有独立部署需求时加入，不属于当前范围。
 
+## 安装
+
+### Home Assistant Marketplace（自定义仓库）
+
+本集成**未**列入官方 Marketplace 目录；可通过自定义仓库从 GitHub 安装（Home Assistant 2026.11 起，原 HACS 集成发现能力并入 **Home Assistant Marketplace**）。
+
+1. **设置 → Home Assistant Marketplace** → **自定义仓库**（Custom repositories）。
+2. 添加仓库 `HerbertGao/OpenHealthRouter`（或完整 URL `https://github.com/HerbertGao/OpenHealthRouter`），类别选择 **Integration**。
+3. 在 Marketplace 中找到 **OpenHealthRouter**，选择基于 **GitHub Release** 的版本并下载，然后按提示重启 Home Assistant。
+4. **设置 → 设备与服务 → 添加集成**，搜索 **OpenHealthRouter** 并完成 Config Flow。
+
+仓库需发布对应版本的 [GitHub Release](https://github.com/HerbertGao/OpenHealthRouter/releases) 后，Marketplace 才能拉取该版本；当前仍为 **0.3.0 框架版**（见文首项目状态），非 MVP。
+
+手动安装：将 `custom_components/openhealthrouter/` 复制到 `<config>/custom_components/`，重启 HA。
+
 ## 完全 AI 编码
 
 本项目完全由 AI 编写实现、测试、迁移和文档。技术栈以 HA 原生 Python、Pydantic、SQLite 和可执行契约为基础，采用 OpenSpec 规格驱动、小任务实现、自动质量门禁和独立 AI Review；人负责需求、高风险变更和发布审批。详见[技术栈与 AI 编码工作流](docs/technology-stack.md)。
